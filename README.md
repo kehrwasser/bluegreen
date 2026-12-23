@@ -1,4 +1,28 @@
-# BlueGreen (prototype)
+# BlueGreen
+
+## Go implementation — phase 1
+
+The new Go CLI is intentionally separate from the Node.js prototype documented below.
+It currently only loads and validates the old and new Compose files and lists their
+services. It does not compute a diff or change any containers, networks or routing.
+
+Requirements: Go 1.22+ and Docker Compose v2 on the machine running the CLI (no
+running Docker daemon required for this phase).
+
+```bash
+go run ./cmd/bluegreen plan --old compose.old.yml --new compose.new.yml
+go test ./...
+```
+
+The loader uses `docker compose config --format json` for normalization and
+validation, with all profiles enabled. Each file is resolved independently, using
+its own directory and the current environment (including its local .env file).
+Supply the interpolation values appropriate for both files; this phase does not
+snapshot separate historical environment values. The normalized model retains
+all Compose fields; only service names are printed. Unit tests use a fake
+runner; the integration test uses real Compose and skips if it is unavailable.
+
+## Existing Node.js prototype
 
 A dependency-free Node.js 22 CLI running on a CI runner, controlling a single Linux Docker host over OpenSSH. Compose is the source of the application service definition. No extra reverse proxy or target-side Node installation. Not production-ready.
 
