@@ -3,10 +3,12 @@ package cli
 
 import (
  "context"
+ "encoding/json"
  "fmt"
  "io"
 
  "github.com/kehrwasser/bluegreen/internal/compose"
+ "github.com/kehrwasser/bluegreen/internal/diff"
  "github.com/spf13/cobra"
 )
 
@@ -26,36 +28,56 @@ func Run(ctx context.Context, arguments []string, output, errorOutput io.Writer)
 
 func newPlanCommand() *cobra.Command {
  var currentComposePath, targetComposePath string
+ var jsonOutput bool
  planCommand := &cobra.Command{
   Use: "plan",
   Short: "Compare current and target Compose service definitions",
   Args: cobra.NoArgs,
   RunE: func(command *cobra.Command, _ []string) error {
-   return executePlanCommand(command.Context(), command.OutOrStdout(), currentComposePath, targetComposePath)
+   return executePlanCommand(command.Context(), command.OutOrStdout(), currentComposePath, targetComposePath, jsonOutput)
   },
  }
  planCommand.Flags().StringVar(&currentComposePath, "old", "", "Path to the current Compose file")
  planCommand.Flags().StringVar(&targetComposePath, "new", "", "Path to the target Compose file")
+ planCommand.Flags().BoolVar(&jsonOutput, "json", false, "Output structured JSON")
  _ = planCommand.MarkFlagRequired("old")
  _ = planCommand.MarkFlagRequired("new")
  return planCommand
 }
 
-func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string) error {
+func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string, jsonOutput bool) error {
  if currentComposePath == "" || targetComposePath == "" {
   return fmt.Errorf("--old and --new must be non-empty paths")
  }
  deploymentProjects, err := compose.LoadDeploymentProjects(ctx, currentComposePath, targetComposePath)
  if err != nil { return err }
- serviceChanges := compose.Diff(deploymentProjects.Current, deploymentProjects.Target)
- return printServiceChanges(output, serviceChanges)
+ result := diff.Compare(deploymentProjects.Current, deploymentProjects.Target)
+ if jsonOutput { return json.NewEncoder(output).Encode(result) }
+ return printDiff(output, result)
 }
 
-func printServiceChanges(output io.Writer, serviceChanges compose.ServiceChanges) error {
+func printServiceChanges(output io.Writer, serviceChanges diff.Changes) error {
  _, err := fmt.Fprintf(output, "Added (%d): %v\nRemoved (%d): %v\nModified (%d): %v\nUnchanged (%d): %v\n",
   len(serviceChanges.Added), serviceChanges.Added,
   len(serviceChanges.Removed), serviceChanges.Removed,
   len(serviceChanges.Modified), serviceChanges.Modified,
   len(serviceChanges.Unchanged), serviceChanges.Unchanged)
+ return err
+}
+
+func printDiff(output io.Writer, result diff.Result) error {
+ if _, err := fmt.Fprintln(output, "Services"); err != nil { return err }
+ if err := printServiceChanges(output, result.Services); err != nil { return err }
+ for _, resource := range []struct { name string; changes diff.Changes }{
+  {"Networks", result.Networks}, {"Volumes", result.Volumes}, {"Configs", result.Configs}, {"Secrets", result.Secrets},
+ } {
+  if len(resource.changes.Added)+len(resource.changes.Removed)+len(resource.changes.Modified) == 0 { continue }
+  if _, err := fmt.Fprintf(output, "\n%s (shared resource changes)\n", resource.name); err != nil { return err }
+  if err := printServiceChanges(output, resource.changes); err != nil { return err }
+ }
+ if result.ProjectNameChanged {
+  if _, err := fmt.Fprintln(output, "\nWarning: Compose project name changed."); err != nil { return err }
+ }
+ _, err := fmt.Fprintln(output, "\nDefinition comparison only. External file contents, running state and mutable image tags are not verified.")
  return err
 }
