@@ -1,74 +1,51 @@
 package cli
 
 import (
-	"bytes"
-	"context"
-	"errors"
-	"strings"
-	"testing"
-
-	"github.com/compose-spec/compose-go/v2/types"
-	"github.com/kehrwasser/bluegreen/internal/compose"
+ "bytes"
+ "context"
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
 )
 
-func TestPlanLoadsBothFiles(t *testing.T) {
-	var out, errOut bytes.Buffer
-	called := false
-	load := func(_ context.Context, old, newPath string) (compose.Pair, error) {
-		called = true
-		if old != "old.yml" || newPath != "new.yml" {
-			t.Fatalf("unexpected paths: %s, %s", old, newPath)
-		}
-		web := types.ServiceConfig{}
-		web.Image = "never-print"
-		return compose.Pair{
-			Old: &types.Project{Services: types.Services{"web": web}},
-			New: &types.Project{Services: types.Services{"web": {}, "api": {}}},
-		}, nil
-	}
-	err := run(context.Background(), []string{"plan", "--old", "old.yml", "--new", "new.yml"}, &out, &errOut, load)
-	if err != nil || !called || !strings.Contains(out.String(), "New services (2): [api web]") ||
-		strings.Contains(out.String(), "never-print") {
-		t.Fatalf("unexpected result: %v, %s", err, out.String())
-	}
+func writeTestComposeFile(t *testing.T, directory, fileName, content string) string {
+ t.Helper()
+ composePath := filepath.Join(directory, fileName)
+ if err := os.WriteFile(composePath, []byte(content), 0600); err != nil { t.Fatal(err) }
+ return composePath
 }
 
-func TestPlanRejectsMissingArguments(t *testing.T) {
-	var out bytes.Buffer
-	err := run(context.Background(), []string{"plan", "--old", "old.yml"}, &out, &out,
-		func(context.Context, string, string) (compose.Pair, error) {
-			t.Fatal("loader called with missing arguments")
-			return compose.Pair{}, nil
-		})
-	if err == nil {
-		t.Fatal("expected usage error")
-	}
-}
-
-func TestPlanPropagatesLoadError(t *testing.T) {
-	var out bytes.Buffer
-	want := errors.New("new compose: invalid")
-	err := run(context.Background(), []string{"plan", "--old", "old.yml", "--new", "new.yml"}, &out, &out,
-		func(context.Context, string, string) (compose.Pair, error) { return compose.Pair{}, want })
-	if !errors.Is(err, want) || out.Len() != 0 {
-		t.Fatalf("unexpected result: %v, %s", err, out.String())
-	}
+func TestPlanReportsServiceChangesWithoutSecrets(t *testing.T) {
+ directory := t.TempDir()
+ currentComposePath := writeTestComposeFile(t, directory, "old.yml", "services:\n  web:\n    image: nginx:1\n  removed:\n    image: redis\n  stable:\n    image: redis\n")
+ targetComposePath := writeTestComposeFile(t, directory, "new.yml", "services:\n  web:\n    image: nginx:2\n    environment:\n      SECRET: never-print\n  added:\n    image: redis\n  stable:\n    image: redis\n")
+ var output, errorOutput bytes.Buffer
+ err := Run(context.Background(), []string{"plan", "--old", currentComposePath, "--new", targetComposePath}, &output, &errorOutput)
+ if err != nil { t.Fatal(err) }
+ for _, expectedLine := range []string{"Added (1): [added]", "Removed (1): [removed]", "Modified (1): [web]", "Unchanged (1): [stable]"} {
+  if !strings.Contains(output.String(), expectedLine) { t.Errorf("missing %q in %s", expectedLine, output.String()) }
+ }
+ if strings.Contains(output.String(), "never-print") { t.Fatal("output contains a secret") }
 }
 
 func TestPlanRejectsInvalidArguments(t *testing.T) {
-	for _, args := range [][]string{
-		{"plan", "--old=", "--new=new.yml"},
-		{"plan", "--old=old.yml", "--new=new.yml", "extra"},
-		{"plan", "--old=old.yml", "--new=new.yml", "--unknown"},
-	} {
-		var out bytes.Buffer
-		err := run(context.Background(), args, &out, &out,
-			func(context.Context, string, string) (compose.Pair, error) {
-				t.Fatal("loader called with invalid arguments")
-				return compose.Pair{}, nil
-			})
-		if err == nil {
-			t.Fatalf("expected usage error for %v", args)
-		}
-	}
+ for _, arguments := range [][]string{
+  {"plan", "--old", "old.yml"},
+  {"plan", "--old=", "--new=new.yml"},
+  {"plan", "--old=old.yml", "--new=new.yml", "extra"},
+  {"plan", "--old=old.yml", "--new=new.yml", "--unknown"},
+ } {
+  var output bytes.Buffer
+  if err := Run(context.Background(), arguments, &output, &output); err == nil { t.Errorf("expected usage error for %v", arguments) }
+ }
+}
+
+func TestPlanPropagatesLoadError(t *testing.T) {
+ directory := t.TempDir()
+ currentComposePath := writeTestComposeFile(t, directory, "old.yml", "services:\n  web:\n    image: nginx\n")
+ var output, errorOutput bytes.Buffer
+ err := Run(context.Background(), []string{"plan", "--old", currentComposePath, "--new", filepath.Join(directory, "missing.yml")}, &output, &errorOutput)
+ if err == nil || !strings.Contains(err.Error(), "new compose:") { t.Fatalf("expected target load error, got %v", err) }
+ if output.Len() != 0 { t.Fatal("unexpected output after load failure") }
 }

@@ -1,23 +1,22 @@
-# BlueGreen
+# Bluegreen
 
-## Go implementation — phase 1
+Go CLI for planning blue/green deployments of Docker Compose services.
 
-The Go CLI currently only loads and validates the old and new Compose files and lists their
-services. It does not compute a diff or change any containers, networks or routing.
+## Phase 2: service diff
 
-Requirements: Go 1.24+ (required by compose-go). For phase 1, neither the Docker CLI
-nor a running Docker daemon is necessary.
+Requires Go 1.24+. No Docker daemon or Docker CLI is required.
 
 ```bash
 go run ./cmd/bluegreen plan --old compose.old.yml --new compose.new.yml
 go test ./...
 ```
 
-The CLI uses Cobra for commands and flags and compose-go for parsing,
-normalization and validation. Each file is loaded independently into a
-`*types.Project` with all profiles enabled, relative paths resolved against
-its own directory, and interpolation using the process environment and local
-.env file. Supply the interpolation values appropriate for both files; this
-phase does not snapshot separate historical environment values. Only service
-names are printed. Loader tests use actual Compose YAML files and the library,
-without requiring Docker.
+The plan lists added, removed, modified and unchanged services in sorted order.
+Cobra handles the CLI; compose-go loads and normalizes both files independently,
+with all profiles enabled, resolved paths and process/local .env interpolation.
+The diff compares normalized service definitions, not raw YAML. It does not
+inspect running containers, image digests, external file contents or changes
+to top-level resource definitions. It is conservative about list ordering and
+other differences remaining after Compose normalization. No historical
+environment snapshot is maintained. Only service names are printed.
+Deployment execution and routing are not implemented.
