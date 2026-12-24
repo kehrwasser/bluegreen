@@ -19,8 +19,10 @@ func TestPlanLoadsBothFiles(t *testing.T) {
 		if old != "old.yml" || newPath != "new.yml" {
 			t.Fatalf("unexpected paths: %s, %s", old, newPath)
 		}
+		web := types.ServiceConfig{}
+		web.Image = "never-print"
 		return compose.Pair{
-			Old: &types.Project{Services: types.Services{"web": {Image: "never-print"}}},
+			Old: &types.Project{Services: types.Services{"web": web}},
 			New: &types.Project{Services: types.Services{"web": {}, "api": {}}},
 		}, nil
 	}
@@ -52,7 +54,6 @@ func TestPlanPropagatesLoadError(t *testing.T) {
 		t.Fatalf("unexpected result: %v, %s", err, out.String())
 	}
 }
-
 
 func TestPlanRejectsInvalidArguments(t *testing.T) {
 	for _, args := range [][]string{
