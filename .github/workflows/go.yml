@@ -9,7 +9,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: docker compose version
+      - name: Resolve dependencies
+        run: |
+          go mod tidy
+          echo MANIFEST_GO_MOD_BEGIN
+          cat go.mod
+          echo MANIFEST_GO_MOD_END
+          echo MANIFEST_GO_SUM_BEGIN
+          cat go.sum
+          echo MANIFEST_GO_SUM_END
       - run: go test -v ./...
       - run: go vet ./...
       - run: go build ./cmd/bluegreen

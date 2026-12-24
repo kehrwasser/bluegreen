@@ -6,21 +6,22 @@ The new Go CLI is intentionally separate from the Node.js prototype documented b
 It currently only loads and validates the old and new Compose files and lists their
 services. It does not compute a diff or change any containers, networks or routing.
 
-Requirements: Go 1.22+ and Docker Compose v2 on the machine running the CLI (no
-running Docker daemon required for this phase).
+Requirements: Go 1.24+ (required by compose-go). For phase 1, neither the Docker CLI
+nor a running Docker daemon is necessary.
 
 ```bash
 go run ./cmd/bluegreen plan --old compose.old.yml --new compose.new.yml
 go test ./...
 ```
 
-The loader uses `docker compose config --format json` for normalization and
-validation, with all profiles enabled. Each file is resolved independently, using
-its own directory and the current environment (including its local .env file).
-Supply the interpolation values appropriate for both files; this phase does not
-snapshot separate historical environment values. The normalized model retains
-all Compose fields; only service names are printed. Unit tests use a fake
-runner; the integration test uses real Compose and skips if it is unavailable.
+The CLI uses Cobra for commands and flags and compose-go for parsing,
+normalization and validation. Each file is loaded independently into a
+`*types.Project` with all profiles enabled, relative paths resolved against
+its own directory, and interpolation using the process environment and local
+.env file. Supply the interpolation values appropriate for both files; this
+phase does not snapshot separate historical environment values. Only service
+names are printed. Loader tests use actual Compose YAML files and the library,
+without requiring Docker.
 
 ## Existing Node.js prototype
 

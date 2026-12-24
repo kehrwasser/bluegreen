@@ -3,11 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/kehrwasser/bluegreen/internal/compose"
 )
 
@@ -20,8 +20,8 @@ func TestPlanLoadsBothFiles(t *testing.T) {
 			t.Fatalf("unexpected paths: %s, %s", old, newPath)
 		}
 		return compose.Pair{
-			Old: compose.Project{Services: map[string]json.RawMessage{"web": json.RawMessage(`{"secret":"never-print"}`)}},
-			New: compose.Project{Services: map[string]json.RawMessage{"web": nil, "api": nil}},
+			Old: &types.Project{Services: types.Services{"web": {Image: "never-print"}}},
+			New: &types.Project{Services: types.Services{"web": {}, "api": {}}},
 		}, nil
 	}
 	err := run(context.Background(), []string{"plan", "--old", "old.yml", "--new", "new.yml"}, &out, &errOut, load)
@@ -50,5 +50,24 @@ func TestPlanPropagatesLoadError(t *testing.T) {
 		func(context.Context, string, string) (compose.Pair, error) { return compose.Pair{}, want })
 	if !errors.Is(err, want) || out.Len() != 0 {
 		t.Fatalf("unexpected result: %v, %s", err, out.String())
+	}
+}
+
+
+func TestPlanRejectsInvalidArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"plan", "--old=", "--new=new.yml"},
+		{"plan", "--old=old.yml", "--new=new.yml", "extra"},
+		{"plan", "--old=old.yml", "--new=new.yml", "--unknown"},
+	} {
+		var out bytes.Buffer
+		err := run(context.Background(), args, &out, &out,
+			func(context.Context, string, string) (compose.Pair, error) {
+				t.Fatal("loader called with invalid arguments")
+				return compose.Pair{}, nil
+			})
+		if err == nil {
+			t.Fatalf("expected usage error for %v", args)
+		}
 	}
 }
