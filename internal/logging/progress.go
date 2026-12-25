@@ -123,12 +123,21 @@ func (progress *Progress) render(spinner, active string) {
 		if state.green != "" {
 			lines = append(lines, "  "+progress.instance(state.name+"-green", state.green, state.traffic, "32"))
 		}
-		lines = append(lines, fmt.Sprintf("  Delegate %s | http://127.0.0.1:%s | upstream port %s | network %s | route: %s", state.delegate, state.hostPort, state.upstreamPort, state.network, state.traffic))
+		lines = append(lines, fmt.Sprintf("  Delegate: %s", state.delegate),
+			fmt.Sprintf("  http://127.0.0.1:%s -> %s:%s", state.hostPort, state.traffic, state.upstreamPort),
+			"  Network: "+state.network)
 	}
 	if progress.interactive && progress.lines > 0 {
-		fmt.Fprintf(progress.output, "\x1b[%dA\x1b[J", progress.lines)
+		fmt.Fprintf(progress.output, "\r\x1b[%dA\x1b[J", progress.lines)
+	}
+	if progress.interactive {
+		// Disable automatic wrapping while drawing, then restore it.
+		fmt.Fprint(progress.output, "\x1b[?7l")
 	}
 	fmt.Fprintln(progress.output, strings.Join(lines, "\n"))
+	if progress.interactive {
+		fmt.Fprint(progress.output, "\x1b[?7h")
+	}
 	progress.lines = len(lines)
 }
 

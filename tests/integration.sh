@@ -7,8 +7,10 @@ proxy_a="$project-a"
 proxy_b="$project-b"
 pid_a=""
 pid_b=""
+long_pid=""
 cleanup() {
   touch "$work/stop"
+  if [[ -n "$long_pid" ]]; then kill "$long_pid" 2>/dev/null || true; wait "$long_pid" || true; fi
   if [[ -n "$pid_a" ]]; then wait "$pid_a" || true; fi
   if [[ -n "$pid_b" ]]; then wait "$pid_b" || true; fi
   docker rm -f "$proxy_a" "$proxy_b" >/dev/null 2>&1 || true
@@ -27,7 +29,7 @@ name: $project
 services:
   frontend:
     image: nginx:alpine
-    command: ["/bin/sh", "-c", "echo frontend-$version > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    command: ["/bin/sh", "-c", "echo frontend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
     stop_grace_period: 30s
     healthcheck:
@@ -37,7 +39,7 @@ services:
       retries: 20
   backend:
     image: nginx:alpine
-    command: ["/bin/sh", "-c", "echo backend-$version > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    command: ["/bin/sh", "-c", "echo backend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
     stop_grace_period: 30s
     healthcheck:
@@ -74,7 +76,20 @@ done
 probe frontend 18081 & pid_a=$!
 probe backend 18082 & pid_b=$!
 sleep 2
+# Throttle the client and disable proxy buffering via a large response.
+# Verify the response has actually started before deployment.
+curl -fsS --limit-rate 16k --max-time 90 http://127.0.0.1:18082/slow.bin -o "$work/slow.bin" &
+long_pid=$!
+for i in $(seq 1 50); do
+  [[ -s "$work/slow.bin" ]] && break
+  sleep 0.1
+done
+[[ -s "$work/slow.bin" ]]
+kill -0 "$long_pid"
 "$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --yes
+wait "$long_pid"; long_pid=""
+[[ "$(wc -c < "$work/slow.bin" | tr -d ' ')" == 524288 ]]
+echo "PASS: throttled HTTP response completed"
 sleep 2
 touch "$work/stop"
 wait "$pid_a"; pid_a=""
@@ -93,3 +108,24 @@ done
 [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=frontend-green")" ]]
 [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=backend-green")" ]]
 echo "PASS: both services updated without observed HTTP failures"
+
+# Start from the successfully deployed version and reject an unhealthy green.
+cp "$work/new.yml" "$work/bad.yml"
+# Both services change; backend is attempted first.
+sed 's/"wget", "-q", "-O", "\/dev\/null", "http:\/\/127.0.0.1\/"/"false"/g; s/retries: 20/retries: 2/g' "$work/new.yml" > "$work/bad.yml"
+rm -f "$work/stop"
+probe frontend 18081 & pid_a=$!
+probe backend 18082 & pid_b=$!
+if "$work/bluegreen" apply --old "$work/new.yml" --new "$work/bad.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout 30s --yes > "$work/rejected.log" 2>&1; then
+  echo "FAIL: unhealthy deployment unexpectedly succeeded" >&2
+  exit 1
+fi
+cat "$work/rejected.log"
+grep -q 'action 1 (expand backend-green)' "$work/rejected.log"
+touch "$work/stop"
+wait "$pid_a"; pid_a=""
+wait "$pid_b"; pid_b=""
+[[ ! -s "$work/frontend.fail" && ! -s "$work/backend.fail" ]]
+[[ "$(curl -fsS http://127.0.0.1:18081/)" == frontend-2 ]]
+[[ "$(curl -fsS http://127.0.0.1:18082/)" == backend-2 ]]
+echo "PASS: unhealthy green rejected; originals remain reachable"
