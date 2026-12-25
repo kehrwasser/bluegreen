@@ -10,6 +10,7 @@ import (
 	"github.com/kehrwasser/bluegreen/internal/delegate"
 	"github.com/kehrwasser/bluegreen/internal/deployment"
 	"github.com/kehrwasser/bluegreen/internal/plan"
+	"github.com/kehrwasser/bluegreen/internal/logging"
 	"github.com/spf13/cobra"
 )
 
@@ -51,7 +52,7 @@ func newApplyCommand() *cobra.Command {
 
 				Timeout: timeout,
 			}
-			if err := deployment.Execute(command.Context(), deploymentPlan, &progressRuntime{Runtime: runtime, output: command.OutOrStdout(), color: supportsColor(command.OutOrStdout()), total: len(deploymentPlan.ServiceOrder)}); err != nil {
+			if err := deployment.Execute(command.Context(), deploymentPlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose)); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(command.OutOrStdout(), "Deployment completed")
@@ -117,12 +118,12 @@ func newDelegateCommand() *cobra.Command {
 				return err
 			}
 			output := command.OutOrStdout()
-			fmt.Fprintln(output, colored(supportsColor(output), "36", "Starting delegate "+config.ContainerName))
+			fmt.Fprintln(output, logging.Colored(logging.SupportsColor(output), "36", "Starting delegate "+config.ContainerName))
 			if err := proxy.Start(command.Context(), route); err != nil {
-				fmt.Fprintln(output, colored(supportsColor(output), "31", "FAIL: delegate startup"))
+				fmt.Fprintln(output, logging.Colored(logging.SupportsColor(output), "31", "FAIL: delegate startup"))
 				return err
 			}
-			_, err = fmt.Fprintln(output, colored(supportsColor(output), "32", "OK: delegate started"))
+			_, err = fmt.Fprintln(output, logging.Colored(logging.SupportsColor(output), "32", fmt.Sprintf("OK: delegate started | http://127.0.0.1:%d -> %s:%d | network %s", config.HostPort, route.Service, route.Port, config.Network)))
 			return err
 		},
 	}
