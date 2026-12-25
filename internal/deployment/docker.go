@@ -107,6 +107,10 @@ func (runtime DockerRuntime) compose(ctx context.Context, project *types.Project
 		return err
 	}
 	command := []string{"compose", "--project-name", project.Name, "--project-directory", project.WorkingDir, "--file", file.Name()}
-	return runtime.Runner.Run(ctx, nil, append(command, args...)...)
+	err = runtime.Runner.Run(ctx, nil, append(command, args...)...)
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("compose %s interrupted (%w): %v", args[0], ctx.Err(), err)
+	}
+	return err
 }
 

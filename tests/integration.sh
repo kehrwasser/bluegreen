@@ -10,14 +10,34 @@ pid_b=""
 extra_pids=""
 long_pid=""
 cleanup() {
+  local result=$?
   touch "$work/stop"
   for pid in $extra_pids; do wait "$pid" || true; done
   if [[ -n "$long_pid" ]]; then kill "$long_pid" 2>/dev/null || true; wait "$long_pid" || true; fi
   if [[ -n "$pid_a" ]]; then wait "$pid_a" || true; fi
   if [[ -n "$pid_b" ]]; then wait "$pid_b" || true; fi
+  if [[ "$result" != 0 ]]; then
+    echo "=== Failure diagnostics (before cleanup) ===" >&2
+    for service in frontend backend; do
+      for outcome in ok fail; do
+        count=0
+        if [[ -f "$work/$service.$outcome" ]]; then count="$(wc -l < "$work/$service.$outcome")"; fi
+        echo "$service $outcome: $count" >&2
+      done
+    done
+    docker compose version >&2 || true
+    docker version >&2 || true
+    docker ps -a --filter "label=com.docker.compose.project=$project" >&2 || true
+    docker stats --no-stream >&2 || true
+    for port in 18081 18082; do
+      echo "Final HTTP probe on $port:" >&2
+      curl -fsS --max-time 5 "http://127.0.0.1:$port/" >&2 || true
+    done
+  fi
   docker rm -f "$proxy_a" "$proxy_b" >/dev/null 2>&1 || true
   docker compose -p "$project" -f "$work/old.yml" down --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
+  return "$result"
 }
 trap cleanup EXIT
 docker info >/dev/null
@@ -84,7 +104,7 @@ if [[ "${STRESS:-0}" == 1 ]]; then
   done
 fi
 sleep 2
-# Throttle the client and disable proxy buffering via a large response.
+# Throttle the client; this does not guarantee an open upstream connection.
 # Verify the response has actually started before deployment.
 curl -fsS --limit-rate 16k --max-time 90 http://127.0.0.1:18082/slow.bin -o "$work/slow.bin" &
 long_pid=$!
@@ -94,7 +114,7 @@ for i in $(seq 1 50); do
 done
 [[ -s "$work/slow.bin" ]]
 kill -0 "$long_pid"
-"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --plain --yes
+"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout "${DEPLOY_TIMEOUT:-2m}" --verbose --yes
 wait "$long_pid"; long_pid=""
 [[ "$(wc -c < "$work/slow.bin" | tr -d ' ')" == 524288 ]]
 echo "PASS: throttled HTTP response completed"
