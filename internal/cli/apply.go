@@ -17,7 +17,7 @@ func newApplyCommand() *cobra.Command {
 	var oldPath, newPath string
 	var routeSpecs []string
 	var timeout time.Duration
-	var confirmed bool
+	var confirmed, verbose bool
 	command := &cobra.Command{
 		Use: "apply",
 		Short: "Execute a blue/green deployment using existing delegates",
@@ -39,6 +39,9 @@ func newApplyCommand() *cobra.Command {
 				return err
 			}
 			runner := delegate.DockerRunner{}
+			if verbose {
+				runner.Output = command.ErrOrStderr()
+			}
 			routes, err := parseRoutes(routeSpecs, runner)
 			if err != nil {
 				return err
@@ -48,7 +51,7 @@ func newApplyCommand() *cobra.Command {
 
 				Timeout: timeout,
 			}
-			if err := deployment.Execute(command.Context(), deploymentPlan, runtime); err != nil {
+			if err := deployment.Execute(command.Context(), deploymentPlan, &progressRuntime{Runtime: runtime, output: command.OutOrStdout(), color: supportsColor(command.OutOrStdout()), total: len(deploymentPlan.ServiceOrder)}); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(command.OutOrStdout(), "Deployment completed")
@@ -60,6 +63,7 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")
 
 	command.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "Timeout per action")
+	command.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
 	for _, flag := range []string{"old", "new", "route"} {
 		_ = command.MarkFlagRequired(flag)
@@ -97,19 +101,32 @@ func parseRoutes(specs []string, runner delegate.Runner) (map[string]deployment.
 func newDelegateCommand() *cobra.Command {
 	var config delegate.Config
 	var route delegate.Route
+	var verbose bool
 	parent := &cobra.Command{Use: "delegate", Short: "Manage independent Caddy delegates"}
 	up := &cobra.Command{
 		Use: "up",
 		Short: "Start a delegate with its initial route",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			proxy, err := delegate.New(config, delegate.DockerRunner{})
+			runner := delegate.DockerRunner{}
+			if verbose {
+				runner.Output = command.ErrOrStderr()
+			}
+			proxy, err := delegate.New(config, runner)
 			if err != nil {
 				return err
 			}
-			return proxy.Start(command.Context(), route)
+			output := command.OutOrStdout()
+			fmt.Fprintln(output, colored(supportsColor(output), "36", "Starting delegate "+config.ContainerName))
+			if err := proxy.Start(command.Context(), route); err != nil {
+				fmt.Fprintln(output, colored(supportsColor(output), "31", "FAIL: delegate startup"))
+				return err
+			}
+			_, err = fmt.Fprintln(output, colored(supportsColor(output), "32", "OK: delegate started"))
+			return err
 		},
 	}
+	up.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
 	up.Flags().StringVar(&config.ContainerName, "name", "", "Delegate container name")
 	up.Flags().StringVar(&config.Network, "network", "", "Existing Docker network")
 	up.Flags().IntVar(&config.HostPort, "host-port", 0, "Local proxy port")

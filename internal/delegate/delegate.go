@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os/exec"
 	"regexp"
@@ -18,14 +19,23 @@ type Runner interface {
 	Run(ctx context.Context, input []byte, args ...string) error
 }
 
-type DockerRunner struct{}
+type DockerRunner struct {
+	Output io.Writer
+}
 
-func (DockerRunner) Run(ctx context.Context, input []byte, args ...string) error {
+func (runner DockerRunner) Run(ctx context.Context, input []byte, args ...string) error {
 	command := exec.CommandContext(ctx, "docker", args...)
 	command.Stdin = bytes.NewReader(input)
-	output, err := command.CombinedOutput()
+	var captured bytes.Buffer
+	var output io.Writer = &captured
+	if runner.Output != nil {
+		output = io.MultiWriter(runner.Output, &captured)
+	}
+	command.Stdout = output
+	command.Stderr = output
+	err := command.Run()
 	if err != nil {
-		return fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(captured.String()))
 	}
 	return nil
 }

@@ -88,3 +88,7 @@ healthchecks are required. Docker Compose waits for readiness and uses native gr
 The CLI stops on failure; rollback and recovery are not implemented.
 Do not use this on production workloads until real Docker integration and
 traffic continuity have been verified.
+
+Deployment progress is printed by default. Use `bluegreen apply --verbose` or
+`bluegreen delegate up --verbose` to stream Docker output. Set `NO_COLOR=1`
+to disable Bluegreen status colors.
