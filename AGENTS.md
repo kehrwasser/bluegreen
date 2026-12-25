@@ -17,7 +17,12 @@
 ## Deployment safety
 - Detect indirect resource changes or reject unsupported changes before mutating Docker state.
 - Generate and validate a deployment plan before execution.
-- Never switch traffic before readiness checks pass; drain before removing containers.
+- Never switch traffic before Docker Compose readiness checks pass. Switch traffic away before stopping containers; use native graceful shutdown.
 - Persist deployment checkpoints, prevent concurrent operations, and support explicit rollback and safe resumption.
 - Keep the delegate independent of the application rollout.
 - Test failure paths and real Docker/Caddy integration. Do not claim zero downtime or completed phases without verification.
+
+## Orchestration boundary
+- Bluegreen coordinates deployment order and state transitions. Do not reimplement low-level functionality already provided by Docker, Docker Compose, Caddy or the application.
+- Delegate lifecycle and readiness to Docker Compose, routing to Caddy, and graceful shutdown to the application via Docker's stop signal and stop_grace_period.
+- Do not implement request counters, connection draining, health polling or custom shutdown mechanisms. Document prerequisites and verify behavior through integration tests.

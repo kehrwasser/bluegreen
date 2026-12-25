@@ -15,9 +15,9 @@ type ActionKind string
 
 const (
 	Expand ActionKind = "expand"
-	WaitReady ActionKind = "wait-ready"
+
 	SwitchTraffic ActionKind = "switch-traffic"
-	Drain ActionKind = "drain"
+
 	Consolidate ActionKind = "consolidate"
 	RemoveGreen ActionKind = "remove-green"
 )
@@ -62,14 +62,10 @@ func Generate(current, target *types.Project) (Result, error) {
 		green := service + "-green"
 		result.Actions = append(result.Actions,
 			Action{Kind: Expand, Service: service, Instance: green, Project: states.ExpansionProject},
-			Action{Kind: WaitReady, Service: service, Instance: green},
 			Action{Kind: SwitchTraffic, Service: service, Instance: green},
-			Action{Kind: Drain, Service: service, Instance: service},
 			Action{Kind: Consolidate, Service: service, Instance: service, Project: states.ConsolidationProject},
-			Action{Kind: WaitReady, Service: service, Instance: service},
 			Action{Kind: SwitchTraffic, Service: service, Instance: service},
-			Action{Kind: Drain, Service: service, Instance: green},
-			Action{Kind: RemoveGreen, Service: service, Instance: green, Project: states.ResultingProject},
+			Action{Kind: RemoveGreen, Service: service, Instance: green, Project: states.ConsolidationProject},
 		)
 		result.ResultingProject = states.ResultingProject
 	}

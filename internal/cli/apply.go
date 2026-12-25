@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +14,7 @@ import (
 )
 
 func newApplyCommand() *cobra.Command {
-	var oldPath, newPath, drainExecutable string
+	var oldPath, newPath string
 	var routeSpecs []string
 	var timeout time.Duration
 	var confirmed bool
@@ -39,10 +38,6 @@ func newApplyCommand() *cobra.Command {
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
 			}
-			executable, err := exec.LookPath(drainExecutable)
-			if err != nil {
-				return fmt.Errorf("drain checker: %w", err)
-			}
 			runner := delegate.DockerRunner{}
 			routes, err := parseRoutes(routeSpecs, runner)
 			if err != nil {
@@ -50,7 +45,7 @@ func newApplyCommand() *cobra.Command {
 			}
 			runtime := deployment.DockerRuntime{
 				Runner: runner, Routes: routes,
-				DrainChecker: deployment.CommandDrainChecker{Executable: executable},
+
 				Timeout: timeout,
 			}
 			if err := deployment.Execute(command.Context(), deploymentPlan, runtime); err != nil {
@@ -63,10 +58,10 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().StringVar(&oldPath, "old", "", "Current Compose file")
 	command.Flags().StringVar(&newPath, "new", "", "Target Compose file")
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")
-	command.Flags().StringVar(&drainExecutable, "drain-checker", "", "Executable verifying that the old instance has drained")
+
 	command.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "Timeout per action")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
-	for _, flag := range []string{"old", "new", "route", "drain-checker"} {
+	for _, flag := range []string{"old", "new", "route"} {
 		_ = command.MarkFlagRequired(flag)
 	}
 	return command

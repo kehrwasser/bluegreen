@@ -24,7 +24,7 @@ The comparison is conservative about differences remaining after normalization.
 It does not compare historical file contents, mutable image digests, running
 containers or external resource state. Those require a deployment snapshot or
 runtime inspection. Only names and change categories are printed.
-Deployment execution and routing are not implemented.
+The plan command does not execute deployments.
 
 ## Planned deployment sequence: expansion and consolidation
 
@@ -36,9 +36,9 @@ service. For example, update both frontend and backend from version 1.0 to 2.0.
 | Initial state | 1.0 | — | 1.0 | frontend |
 | Expand: start green | 1.0 | 2.0 | 1.0 | frontend |
 | Green ready: switch delegate | 1.0 | 2.0 | 1.0 | frontend-green |
-| Drain and recreate original | 2.0 | 2.0 | 1.0 | frontend-green |
+| Gracefully recreate original | 2.0 | 2.0 | 1.0 | frontend-green |
 | Original ready: switch delegate back | 2.0 | 2.0 | 1.0 | frontend |
-| Drain and remove green | 2.0 | — | 1.0 | frontend |
+| Gracefully stop and remove green | 2.0 | — | 1.0 | frontend |
 
 Expansion Compose (illustrative service definitions):
 
@@ -64,17 +64,14 @@ services:
     image: myapp/backend:1.0
 ```
 
-After green is drained and removed, the consolidated frontend becomes the
+After green is stopped and removed, the consolidated frontend becomes the
 starting state for the backend iteration. Repeat the same sequence for
 backend, provided its traffic is routed through a suitable delegate and both
 versions can safely coexist. The final application Compose configuration
 matches the target, without temporary green services. The delegate persists
 independently.
 
-Never switch traffic before readiness checks pass. Drain existing traffic
-before stopping either version. This is the intended design, not an implemented
-or verified zero-downtime guarantee. Phase 3 generates configurations only;
-later phases handle ordering, routing, execution and rollback.
+Never switch traffic before readiness checks pass. Docker Compose handles graceful shutdown using the application's stop configuration. The application must finish in-flight requests on shutdown. Zero downtime is not yet verified.
 
 ## Deployment execution (Phase 6)
 
@@ -82,14 +79,12 @@ Provision one delegate per routed service on the existing application network:
 
 ```bash
 bluegreen delegate up --name frontend-proxy --network app_default --host-port 8081 --service frontend --port 80
-bluegreen apply --old compose.old.yml --new compose.new.yml --route frontend=frontend-proxy,app_default,8081,80 --drain-checker ./check-drained --yes
+bluegreen apply --old compose.old.yml --new compose.new.yml --route frontend=frontend-proxy,app_default,8081,80 --yes
 ```
 
 Wire all relevant traffic through the delegate before applying. Repeat --route
 for each modified service, using a distinct delegate. Explicit Compose
-healthchecks are required. The drain checker receives the logical service and
-instance name; it must exit successfully only when traffic has drained.
-A fixed delay is not sufficient. No generic drain checker is supplied yet.
+healthchecks are required. Docker Compose waits for readiness and uses native graceful shutdown. Applications must handle the configured stop signal and complete in-flight requests within stop_grace_period. Bluegreen does not implement connection draining.
 The CLI stops on failure; rollback and recovery are not implemented.
 Do not use this on production workloads until real Docker integration and
 traffic continuity have been verified.

@@ -28,7 +28,7 @@ func (runtime *fakeRuntime) Execute(_ context.Context, action plan.Action) error
 }
 
 func TestExecuteSequentially(t *testing.T) {
-	kinds := []plan.ActionKind{plan.Expand, plan.WaitReady, plan.SwitchTraffic, plan.Drain, plan.Consolidate, plan.WaitReady, plan.SwitchTraffic, plan.Drain, plan.RemoveGreen}
+	kinds := []plan.ActionKind{plan.Expand, plan.SwitchTraffic, plan.Consolidate, plan.SwitchTraffic, plan.RemoveGreen}
 	deploymentPlan := plan.Result{}
 	for _, service := range []string{"backend", "frontend"} {
 		for _, kind := range kinds {
@@ -46,18 +46,18 @@ func TestExecuteSequentially(t *testing.T) {
 }
 
 func TestExecuteStopsOnReadinessFailure(t *testing.T) {
-	runtime := &fakeRuntime{failAt: 2}
-	deploymentPlan := plan.Result{Actions: []plan.Action{{Kind: plan.Expand}, {Kind: plan.WaitReady}, {Kind: plan.SwitchTraffic}}}
-	if err := Execute(context.Background(), deploymentPlan, runtime); err == nil || len(runtime.calls) != 2 {
+	runtime := &fakeRuntime{failAt: 1}
+	deploymentPlan := plan.Result{Actions: []plan.Action{{Kind: plan.Expand}, {Kind: plan.SwitchTraffic}}}
+	if err := Execute(context.Background(), deploymentPlan, runtime); err == nil || len(runtime.calls) != 1 {
 		t.Fatal("readiness failure must prevent switching traffic")
 	}
 }
 
-func TestExecuteStopsOnDrainFailure(t *testing.T) {
+func TestExecuteStopsOnConsolidationFailure(t *testing.T) {
 	runtime := &fakeRuntime{failAt: 2}
-	deploymentPlan := plan.Result{Actions: []plan.Action{{Kind: plan.SwitchTraffic}, {Kind: plan.Drain}, {Kind: plan.Consolidate}}}
+	deploymentPlan := plan.Result{Actions: []plan.Action{{Kind: plan.SwitchTraffic}, {Kind: plan.Consolidate}, {Kind: plan.SwitchTraffic}}}
 	if err := Execute(context.Background(), deploymentPlan, runtime); err == nil || len(runtime.calls) != 2 {
-		t.Fatal("drain failure must prevent consolidation")
+		t.Fatal("consolidation failure must prevent switching traffic")
 	}
 }
 

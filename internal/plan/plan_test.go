@@ -34,22 +34,22 @@ func TestGenerateDependencyOrderAndActions(t *testing.T) {
 	if !reflect.DeepEqual(result.ServiceOrder, []string{"worker", "api"}) {
 		t.Fatalf("unexpected order: %v", result.ServiceOrder)
 	}
-	expected := []ActionKind{Expand, WaitReady, SwitchTraffic, Drain, Consolidate, WaitReady, SwitchTraffic, Drain, RemoveGreen}
-	if len(result.Actions) != 18 {
-		t.Fatalf("expected 18 actions, got %d", len(result.Actions))
+	expected := []ActionKind{Expand, SwitchTraffic, Consolidate, SwitchTraffic, RemoveGreen}
+	if len(result.Actions) != 10 {
+		t.Fatalf("expected 10 actions, got %d", len(result.Actions))
 	}
 	for index, action := range result.Actions {
-		if action.Kind != expected[index%9] {
+		if action.Kind != expected[index%5] {
 			t.Fatalf("action %d: unexpected kind %s", index, action.Kind)
 		}
-		if action.Service != result.ServiceOrder[index/9] {
+		if action.Service != result.ServiceOrder[index/5] {
 			t.Fatalf("action %d: unexpected service %s", index, action.Service)
 		}
 	}
-	if result.Actions[2].Instance != "worker-green" || result.Actions[6].Instance != "worker" {
+	if result.Actions[1].Instance != "worker-green" || result.Actions[3].Instance != "worker" {
 		t.Fatal("traffic must switch to green and then back to original")
 	}
-	secondExpansion := result.Actions[9].Project
+	secondExpansion := result.Actions[5].Project
 	if secondExpansion.Services["worker"].Image != "worker:2" || secondExpansion.Services["api"].Image != "api:1" {
 		t.Fatal("second iteration must build on first result")
 	}
