@@ -92,10 +92,12 @@ func (runtime DockerRuntime) Execute(ctx context.Context, action plan.Action) er
 	case plan.RemoveGreen:
 		// The resulting project excludes green, so use a temporary definition
 		// containing only its name to address the existing Compose container.
+		greenService := types.ServiceConfig{Name: action.Instance}
+		greenService.Image = "scratch"
 		project := &types.Project{
 			Name: action.Project.Name,
 			WorkingDir: action.Project.WorkingDir,
-			Services: types.Services{action.Instance: {Name: action.Instance, Image: "scratch"}},
+			Services: types.Services{action.Instance: greenService},
 		}
 		return runtime.compose(ctx, project, "rm", "--stop", "--force", action.Instance)
 	default:
