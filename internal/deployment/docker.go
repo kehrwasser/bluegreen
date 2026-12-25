@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -72,7 +71,7 @@ func (runtime DockerRuntime) Execute(ctx context.Context, action plan.Action) er
 	case plan.Expand, plan.Consolidate:
 		// Compose owns readiness and graceful shutdown.
 		return runtime.compose(ctx, action.Project, "up", "--detach", "--no-deps",
-			"--wait", "--wait-timeout", strconv.Itoa(int(runtime.Timeout/time.Second)),
+			"--wait",
 			"--force-recreate", action.Instance)
 	case plan.SwitchTraffic:
 		route := runtime.Routes[action.Service]
