@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Runner isolates Docker execution from configuration and routing logic.
@@ -33,7 +35,38 @@ func (runner DockerRunner) Run(ctx context.Context, input []byte, args ...string
 	}
 	command.Stdout = output
 	command.Stderr = output
+	started := time.Now()
+	if runner.Output != nil {
+		// Serialize heartbeat and subprocess output writes.
+		locked := &lockedWriter{writer: runner.Output}
+		command.Stdout = io.MultiWriter(locked, &captured)
+		command.Stderr = command.Stdout
+		fmt.Fprintf(locked, "EXEC docker %q\n", args)
+		done := make(chan struct{})
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					remaining := "no deadline"
+					if deadline, ok := ctx.Deadline(); ok {
+						remaining = time.Until(deadline).Round(time.Second).String() + " remaining"
+					}
+					fmt.Fprintf(locked, "WAIT docker %s: awaiting process exit (%s elapsed, %s)\n", args[0], time.Since(started).Round(time.Second), remaining)
+				}
+			}
+		}()
+		defer func() { close(done); <-stopped }()
+	}
 	err := command.Run()
+	if runner.Output != nil {
+		fmt.Fprintf(command.Stdout, "EXIT docker %s: %v (%s)\n", args[0], err, time.Since(started).Round(time.Millisecond))
+	}
 	if err != nil {
 		return fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(captured.String()))
 	}
@@ -132,4 +165,15 @@ func routeConfig(route Route) ([]byte, error) {
 			},
 		},
 	})
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	writer io.Writer
+}
+
+func (writer *lockedWriter) Write(data []byte) (int, error) {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	return writer.writer.Write(data)
 }

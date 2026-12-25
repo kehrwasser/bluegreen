@@ -51,7 +51,7 @@ name: $project
 services:
   frontend:
     image: nginx:alpine
-    command: ["/bin/sh", "-c", "echo frontend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; exec nginx -g 'daemon off;'"]
+    command: ["/bin/sh", "-c", "echo frontend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; printf 'server { listen 80; root /usr/share/nginx/html; location = /slow.bin { limit_rate 16k; } }' > /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
     stop_grace_period: 30s
     healthcheck:
@@ -61,7 +61,7 @@ services:
       retries: 20
   backend:
     image: nginx:alpine
-    command: ["/bin/sh", "-c", "echo backend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; exec nginx -g 'daemon off;'"]
+    command: ["/bin/sh", "-c", "echo backend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; printf 'server { listen 80; root /usr/share/nginx/html; location = /slow.bin { limit_rate 16k; } }' > /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
     stop_grace_period: 30s
     healthcheck:
@@ -130,10 +130,10 @@ report_probes() {
   done
 }
 start_download() {
-# Throttle the client; this does not guarantee an open upstream connection.
+# Nginx throttles the response on the server, not the client.
 # Verify the response has actually started before deployment.
 rm -f "$work/slow.bin"
-curl -fsS --limit-rate 16k --max-time 90 http://127.0.0.1:18082/slow.bin -o "$work/slow.bin" &
+curl -fsS --max-time 90 http://127.0.0.1:18082/slow.bin -o "$work/slow.bin" &
 long_pid=$!
 for i in $(seq 1 50); do
   [[ -s "$work/slow.bin" ]] && break
@@ -148,7 +148,7 @@ wait "$long_pid" || result=$?
 long_pid=""
 [[ "$result" == 0 ]] || return "$result"
 [[ "$(wc -c < "$work/slow.bin" | tr -d ' ')" == 524288 ]] || return 1
-echo "PASS: throttled HTTP response completed"
+echo "PASS: server-throttled HTTP response completed"
  }
 start_probes
 sleep 2
