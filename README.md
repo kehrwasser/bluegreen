@@ -75,3 +75,21 @@ Never switch traffic before readiness checks pass. Drain existing traffic
 before stopping either version. This is the intended design, not an implemented
 or verified zero-downtime guarantee. Phase 3 generates configurations only;
 later phases handle ordering, routing, execution and rollback.
+
+## Deployment execution (Phase 6)
+
+Provision one delegate per routed service on the existing application network:
+
+```bash
+bluegreen delegate up --name frontend-proxy --network app_default --host-port 8081 --service frontend --port 80
+bluegreen apply --old compose.old.yml --new compose.new.yml --route frontend=frontend-proxy,app_default,8081,80 --drain-checker ./check-drained --yes
+```
+
+Wire all relevant traffic through the delegate before applying. Repeat --route
+for each modified service, using a distinct delegate. Explicit Compose
+healthchecks are required. The drain checker receives the logical service and
+instance name; it must exit successfully only when traffic has drained.
+A fixed delay is not sufficient. No generic drain checker is supplied yet.
+The CLI stops on failure; rollback and recovery are not implemented.
+Do not use this on production workloads until real Docker integration and
+traffic continuity have been verified.
