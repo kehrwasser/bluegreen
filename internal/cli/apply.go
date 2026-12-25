@@ -18,7 +18,7 @@ func newApplyCommand() *cobra.Command {
 	var oldPath, newPath string
 	var routeSpecs []string
 	var timeout time.Duration
-	var confirmed, verbose bool
+	var confirmed, verbose, plain bool
 	command := &cobra.Command{
 		Use: "apply",
 		Short: "Execute a blue/green deployment using existing delegates",
@@ -52,7 +52,7 @@ func newApplyCommand() *cobra.Command {
 
 				Timeout: timeout,
 			}
-			if err := deployment.Execute(command.Context(), deploymentPlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose)); err != nil {
+			if err := deployment.Execute(command.Context(), deploymentPlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain)); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(command.OutOrStdout(), "Deployment completed")
@@ -64,6 +64,7 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")
 
 	command.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "Timeout per action")
+	command.Flags().BoolVar(&plain, "plain", false, "Print timestamped deployment events without animation")
 	command.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
 	for _, flag := range []string{"old", "new", "route"} {

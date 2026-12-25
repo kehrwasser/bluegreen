@@ -7,9 +7,11 @@ proxy_a="$project-a"
 proxy_b="$project-b"
 pid_a=""
 pid_b=""
+extra_pids=""
 long_pid=""
 cleanup() {
   touch "$work/stop"
+  for pid in $extra_pids; do wait "$pid" || true; done
   if [[ -n "$long_pid" ]]; then kill "$long_pid" 2>/dev/null || true; wait "$long_pid" || true; fi
   if [[ -n "$pid_a" ]]; then wait "$pid_a" || true; fi
   if [[ -n "$pid_b" ]]; then wait "$pid_b" || true; fi
@@ -75,6 +77,12 @@ for pair in frontend:18081 backend:18082; do
 done
 probe frontend 18081 & pid_a=$!
 probe backend 18082 & pid_b=$!
+if [[ "${STRESS:-0}" == 1 ]]; then
+  for worker in $(seq 1 8); do
+    probe frontend 18081 & extra_pids="$extra_pids $!"
+    probe backend 18082 & extra_pids="$extra_pids $!"
+  done
+fi
 sleep 2
 # Throttle the client and disable proxy buffering via a large response.
 # Verify the response has actually started before deployment.
@@ -86,7 +94,7 @@ for i in $(seq 1 50); do
 done
 [[ -s "$work/slow.bin" ]]
 kill -0 "$long_pid"
-"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --yes
+"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --plain --yes
 wait "$long_pid"; long_pid=""
 [[ "$(wc -c < "$work/slow.bin" | tr -d ' ')" == 524288 ]]
 echo "PASS: throttled HTTP response completed"
@@ -94,6 +102,8 @@ sleep 2
 touch "$work/stop"
 wait "$pid_a"; pid_a=""
 wait "$pid_b"; pid_b=""
+for pid in $extra_pids; do wait "$pid"; done
+extra_pids=""
 for service in frontend backend; do
   echo "$service: $(wc -l < "$work/$service.ok") successful requests"
   grep -qx "$service-1" "$work/$service.ok"
@@ -116,7 +126,7 @@ sed 's/"wget", "-q", "-O", "\/dev\/null", "http:\/\/127.0.0.1\/"/"false"/g; s/re
 rm -f "$work/stop"
 probe frontend 18081 & pid_a=$!
 probe backend 18082 & pid_b=$!
-if "$work/bluegreen" apply --old "$work/new.yml" --new "$work/bad.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout 30s --yes > "$work/rejected.log" 2>&1; then
+if "$work/bluegreen" apply --old "$work/new.yml" --new "$work/bad.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout 30s --plain --yes > "$work/rejected.log" 2>&1; then
   echo "FAIL: unhealthy deployment unexpectedly succeeded" >&2
   exit 1
 fi

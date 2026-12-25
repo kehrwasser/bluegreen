@@ -31,10 +31,11 @@ type Progress struct {
 	interactive bool
 	services []*serviceState
 	lines int
+	started time.Time
 }
 
 func New(runtime deployment.Runtime, output io.Writer, order, routes []string, verbose bool) *Progress {
-	progress := &Progress{Runtime: runtime, output: output, color: SupportsColor(output), interactive: isTerminal(output) && !verbose}
+	progress := &Progress{Runtime: runtime, started: time.Now(), output: output, color: SupportsColor(output), interactive: isTerminal(output) && !verbose}
 	for _, name := range order {
 		state := &serviceState{name: name, original: "Not verified", traffic: name + " (assumed)"}
 		for _, route := range routes {
@@ -74,7 +75,12 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 	case plan.SwitchTraffic:
 		state.traffic = "Switching to " + action.Instance
 	}
-	progress.render("⠋", action.Service)
+	started := time.Now()
+	if progress.interactive {
+		progress.render("⠋", action.Service)
+	} else {
+		progress.event(action, "START", "33", 0)
+	}
 	done := make(chan error, 1)
 	go func() { done <- progress.Runtime.Execute(ctx, action) }()
 	ticker := time.NewTicker(80 * time.Millisecond)
@@ -90,7 +96,12 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 				} else {
 					*status = "Error"
 				}
-				progress.render("", "")
+				if progress.interactive {
+					progress.render("", "")
+				} else {
+					progress.event(action, "FAIL", "31", time.Since(started))
+					progress.render("", "")
+				}
 				return err
 			}
 			switch action.Kind {
@@ -101,7 +112,12 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 			case plan.RemoveGreen:
 				state.green = ""
 			}
-			progress.render("", "")
+			if progress.interactive {
+				progress.render("", "")
+			} else {
+				progress.event(action, "OK", "32", time.Since(started))
+				progress.render("", "")
+			}
 			return nil
 		case <-ticker.C:
 			if progress.interactive {
@@ -176,4 +192,12 @@ func Colored(enabled bool, code, message string) string {
 		return message
 	}
 	return "\x1b[" + code + "m" + message + "\x1b[0m"
+}
+
+func (progress *Progress) event(action plan.Action, status, color string, duration time.Duration) {
+	fmt.Fprintf(progress.output, "%9s  %s  %s  %s %s", time.Since(progress.started).Round(time.Millisecond), Colored(progress.color, color, status), Colored(progress.color, "34", action.Service), action.Kind, action.Instance)
+	if status != "START" {
+		fmt.Fprintf(progress.output, " (%s)", duration.Round(time.Millisecond))
+	}
+	fmt.Fprintln(progress.output)
 }
