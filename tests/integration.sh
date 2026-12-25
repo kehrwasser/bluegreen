@@ -150,6 +150,52 @@ long_pid=""
 [[ "$(wc -c < "$work/slow.bin" | tr -d ' ')" == 524288 ]] || return 1
 echo "PASS: server-throttled HTTP response completed"
  }
+manual_switch() {
+  local proxy="$1" instance="$2"
+  printf '{"admin":{"listen":"127.0.0.1:2019"},"apps":{"http":{"servers":{"delegate":{"listen":[":8080"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"%s:80"}],"stream_close_delay":"5m"}]}]}}}}}' "$instance" |
+    docker exec --interactive "$proxy" caddy reload --config /dev/stdin --address 127.0.0.1:2019
+}
+manual_deploy() {
+  local service proxy phase current="$work/old.yml"
+  for service in backend frontend; do
+    proxy="$proxy_b"
+    [[ "$service" == backend ]] || proxy="$proxy_a"
+    # Fixtures have no explicit ports, aliases, or container names.
+    # Extract the target service block and rename only its service key.
+    awk -v service="$service" '
+      $0 == "  " service ":" { active=1; print "  " service "-green:"; next }
+      /^  [^ ]/ { active=0 }
+      active { print }
+    ' "$work/new.yml" > "$work/green-block"
+    cat "$current" "$work/green-block" > "$work/manual-expand.yml"
+    # Replace the original service definition with the target definition.
+    awk -v service="$service" '
+      FNR==NR {
+        if ($0 == "  " service ":") active=1
+        else if (/^  [^ ]/) active=0
+        if (active) block=block $0 "\n"
+        next
+      }
+      $0 == "  " service ":" { printf "%s", block; skip=1; next }
+      /^  [^ ]/ { skip=0 }
+      !skip { print }
+    ' "$work/new.yml" "$current" > "$work/manual-next.yml"
+    cat "$work/manual-next.yml" "$work/green-block" > "$work/manual-consolidate.yml"
+    echo "$(date -u +%FT%TZ) MANUAL expand $service-green"
+    docker compose -p "$project" -f "$work/manual-expand.yml" up --detach --no-deps --wait --force-recreate "$service-green" || return
+    echo "$(date -u +%FT%TZ) MANUAL switch $service-green"
+    manual_switch "$proxy" "$service-green" || return
+    echo "$(date -u +%FT%TZ) MANUAL consolidate $service"
+    docker compose -p "$project" -f "$work/manual-consolidate.yml" up --detach --no-deps --wait --force-recreate "$service" || return
+    echo "$(date -u +%FT%TZ) MANUAL switch $service"
+    manual_switch "$proxy" "$service" || return
+    echo "$(date -u +%FT%TZ) MANUAL remove $service-green"
+    docker compose -p "$project" -f "$work/manual-consolidate.yml" stop "$service-green" || return
+    docker compose -p "$project" -f "$work/manual-consolidate.yml" rm --force "$service-green" || return
+    cp "$work/manual-next.yml" "$work/manual-current.yml"
+    current="$work/manual-current.yml"
+  done
+}
 start_probes
 sleep 2
 start_download
@@ -189,11 +235,54 @@ for service in frontend backend; do
     echo "$phase $service: $ok successful, $fail failed"
   done
 done
+# Preserve control results and reset to the same initial topology without load.
+for service in frontend backend; do
+  for outcome in ok fail; do
+    if [[ -f "$work/$service.$outcome" ]]; then mv "$work/$service.$outcome" "$work/control-$service.$outcome"; fi
+  done
+done
 [[ "$deployment_result" == 0 && "$download_result" == 0 && "$control_download_result" == 0 ]]
+docker compose -p "$project" -f "$work/old.yml" up --detach --wait --force-recreate
+for pair in frontend:18081 backend:18082; do
+  service="${pair%:*}"; port="${pair#*:}"
+  [[ "$(curl -fsS --max-time 5 "http://127.0.0.1:$port/")" == "$service-1" ]]
+done
+echo "=== Manual deployment: same load, no Bluegreen execution ==="
+start_probes
+sleep 2
+start_download
+manual_started=$SECONDS
+manual_result=0
+manual_deploy > "$work/manual.log" 2>&1 || manual_result=$?
+cat "$work/manual.log"
+manual_seconds=$((SECONDS - manual_started))
+manual_download_result=0
+finish_download || manual_download_result=$?
+sleep 2
+stop_probes
+echo "=== Manual deployment ($manual_seconds seconds; exit $manual_result) ==="
+report_probes
+echo "=== Three-way comparison ==="
+for service in frontend backend; do
+  for phase in deployment control manual; do
+    prefix="$phase-"
+    [[ "$phase" != manual ]] || prefix=""
+    ok=0; fail=0
+    if [[ -f "$work/$prefix$service.ok" ]]; then ok="$(wc -l < "$work/$prefix$service.ok")"; fi
+    if [[ -f "$work/$prefix$service.fail" ]]; then fail="$(wc -l < "$work/$prefix$service.fail")"; fi
+    echo "$phase $service: $ok successful, $fail failed"
+  done
+done
+[[ "$manual_result" == 0 && "$manual_download_result" == 0 ]]
+for service in frontend backend; do
+  grep -qx "$service-1" "$work/$service.ok"
+  grep -qx "$service-2" "$work/$service.ok"
+done
+
 for service in frontend backend; do
   grep -qx "$service-1" "$work/deployment-$service.ok"
   grep -qx "$service-2" "$work/deployment-$service.ok"
-  if [[ -s "$work/deployment-$service.fail" || -s "$work/$service.fail" ]]; then
+  if [[ -s "$work/deployment-$service.fail" || -s "$work/control-$service.fail" || -s "$work/$service.fail" ]]; then
     echo "FAIL: HTTP errors observed for $service" >&2
     exit 1
   fi
