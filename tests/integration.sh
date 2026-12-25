@@ -53,7 +53,7 @@ services:
     image: nginx:alpine
     command: ["/bin/sh", "-c", "echo frontend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; printf 'server { listen 80; root /usr/share/nginx/html; location = /slow.bin { limit_rate 16k; } }' > /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
-    stop_grace_period: 30s
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 1s
@@ -63,7 +63,7 @@ services:
     image: nginx:alpine
     command: ["/bin/sh", "-c", "echo backend-$version > /usr/share/nginx/html/index.html; dd if=/dev/zero of=/usr/share/nginx/html/slow.bin bs=1024 count=512 2>/dev/null; printf 'server { listen 80; root /usr/share/nginx/html; location = /slow.bin { limit_rate 16k; } }' > /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'"]
     stop_signal: SIGQUIT
-    stop_grace_period: 30s
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 1s
@@ -155,7 +155,7 @@ sleep 2
 start_download
 deployment_started=$SECONDS
 deployment_result=0
-"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout "${DEPLOY_TIMEOUT:-2m}" --verbose --yes || deployment_result=$?
+"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout "${DEPLOY_TIMEOUT:-2m}" --verbose --yes 2>&1 | tee "$work/deployment.log" || deployment_result=$?
 deployment_seconds=$((SECONDS - deployment_started))
 download_result=0
 finish_download || download_result=$?
@@ -193,13 +193,37 @@ done
 for service in frontend backend; do
   grep -qx "$service-1" "$work/deployment-$service.ok"
   grep -qx "$service-2" "$work/deployment-$service.ok"
-  [[ ! -s "$work/deployment-$service.fail" && ! -s "$work/$service.fail" ]]
+  if [[ -s "$work/deployment-$service.fail" || -s "$work/$service.fail" ]]; then
+    echo "FAIL: HTTP errors observed for $service" >&2
+    exit 1
+  fi
 done
 [[ "$(curl -fsS http://127.0.0.1:18081/)" == frontend-2 ]]
 [[ "$(curl -fsS http://127.0.0.1:18082/)" == backend-2 ]]
 [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=frontend-green")" ]]
 [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=backend-green")" ]]
 echo "PASS: both services updated without observed HTTP failures"
+
+# Isolate the native graceful shutdown prerequisite from deployment timing.
+# A Docker kill event must occur strictly between first bytes and completion.
+echo "=== Native graceful shutdown with active upstream response ==="
+backend_id="$(docker compose -p "$project" -f "$work/new.yml" ps -q backend)"
+event_start="$(date +%s)"
+start_download
+first_bytes="$(date +%s)"
+docker compose -p "$project" -f "$work/new.yml" stop backend &
+stop_pid=$!
+finish_download
+response_end="$(date +%s)"
+wait "$stop_pid"
+event_end="$(($(date +%s) + 1))"
+signal_time="$(docker events --since "$event_start" --until "$event_end" --filter "container=$backend_id" --filter event=kill --format '{{.Time}} {{.Actor.Attributes.signal}}' | awk '$2 == "3" || $2 == "SIGQUIT" {print $1; exit}')"
+if [[ -z "$signal_time" ]] || (( signal_time <= first_bytes || signal_time >= response_end )); then
+  echo "FAIL: no proven overlap of graceful stop and active response (first=$first_bytes signal=$signal_time end=$response_end)" >&2
+  exit 1
+fi
+echo "PASS: complete server-throttled response across SIGQUIT (first=$first_bytes signal=$signal_time end=$response_end)"
+docker compose -p "$project" -f "$work/new.yml" up -d --no-deps --wait backend
 
 # Start from the successfully deployed version and reject an unhealthy green.
 cp "$work/new.yml" "$work/bad.yml"
@@ -217,7 +241,10 @@ grep -q 'action 1 (expand backend-green)' "$work/rejected.log"
 touch "$work/stop"
 wait "$pid_a"; pid_a=""
 wait "$pid_b"; pid_b=""
-[[ ! -s "$work/frontend.fail" && ! -s "$work/backend.fail" ]]
+if [[ -s "$work/frontend.fail" || -s "$work/backend.fail" ]]; then
+  echo "FAIL: HTTP errors during unhealthy deployment" >&2
+  exit 1
+fi
 [[ "$(curl -fsS http://127.0.0.1:18081/)" == frontend-2 ]]
 [[ "$(curl -fsS http://127.0.0.1:18082/)" == backend-2 ]]
 echo "PASS: unhealthy green rejected; originals remain reachable"
