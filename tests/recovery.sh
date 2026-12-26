@@ -76,3 +76,67 @@ apply new --resume
 expect_version new
 no_green
 echo "PASS: deployment resumed after delegate failure"
+
+# Inject a single native command failure at an exact orchestration boundary.
+# Execute the real Compose consolidation first, then report failure, simulating
+# loss of acknowledgement after Docker has already changed the original.
+real_docker="$(command -v docker)"
+export REAL_DOCKER="$real_docker"
+export RECOVERY_FAULT="$work/fault"
+mkdir "$work/bin"
+cat > "$work/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -f "$RECOVERY_FAULT" && "$1" == compose ]]; then
+  case " $* " in
+    *" up --detach --no-deps --wait api ")
+      rm "$RECOVERY_FAULT"
+      "$REAL_DOCKER" "$@"
+      echo "Injected failure after native consolidation" >&2
+      exit 97
+      ;;
+  esac
+fi
+exec "$REAL_DOCKER" "$@"
+SH
+chmod +x "$work/bin/docker"
+export PATH="$work/bin:$PATH"
+
+apply new --rollback
+expect_version old
+touch "$RECOVERY_FAULT"
+if apply new > "$work/consolidation.log" 2>&1; then
+  echo "FAIL: consolidation fault not observed" >&2
+  exit 1
+fi
+cat "$work/consolidation.log"
+grep -q 'action 3 (consolidate api)' "$work/consolidation.log"
+grep -q 'Injected failure after native consolidation' "$work/consolidation.log"
+[[ ! -f "$RECOVERY_FAULT" ]]
+expect_version new
+apply new --rollback
+expect_version old
+no_green
+echo "PASS: interrupted consolidation rolled back"
+
+apply new
+expect_version new
+touch "$RECOVERY_FAULT"
+if apply new --rollback > "$work/rollback.log" 2>&1; then
+  echo "FAIL: rollback fault not observed" >&2
+  exit 1
+fi
+cat "$work/rollback.log"
+grep -q 'action 3 (consolidate api)' "$work/rollback.log"
+grep -q 'Injected failure after native consolidation' "$work/rollback.log"
+[[ ! -f "$RECOVERY_FAULT" ]]
+expect_version old
+apply new --resume > "$work/resume.log" 2>&1
+cat "$work/resume.log"
+if grep -q 'START.*expand api-green' "$work/resume.log"; then
+  echo "FAIL: resumed rollback repeated expansion" >&2
+  exit 1
+fi
+expect_version old
+no_green
+echo "PASS: interrupted rollback resumed"
