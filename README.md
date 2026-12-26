@@ -109,3 +109,7 @@ Reproduce with `bash tests/caddy-reload.sh` (optionally `SWITCHES=10` for a shor
 - Native Docker/application graceful shutdown is used; successful server-throttled responses were observed, but overlap with the actual stop signal during a Bluegreen deployment has not been demonstrated conclusively.
 - The isolated Caddy reload limitation is accepted for phase closure, not claimed fixed. The comparative runs do not establish statistical equivalence or guarantee zero additional errors.
 - The project owner explicitly closes Phase 6 with these residual verification limitations. Phase 7 (rollback and recovery) may proceed.
+
+## Phase 7: recovery (implementation pending verification)
+
+Repeat the original apply command with identical Compose definitions and routes plus `--resume` to continue from the first unconfirmed action. Use `--rollback` to restore the original definitions; an interrupted forward rollout must first finish, so this cannot recover from a permanently unhealthy target. Without a checkpoint, rollback assumes the target is currently deployed. Checkpoints store only a fingerprint and progress, not resolved secrets. Locks are local to the OS user and project name, not distributed across hosts or users. Do not modify the Docker context, environment, Compose files or delegates during recovery. An interrupted native command can have uncertain effects; replay safety, particularly removal and external Docker operations, requires integration verification. Phase 7 is not accepted until these paths are verified.

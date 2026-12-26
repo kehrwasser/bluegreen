@@ -2,6 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"github.com/kehrwasser/bluegreen/internal/recovery"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +22,7 @@ func newApplyCommand() *cobra.Command {
 	var oldPath, newPath string
 	var routeSpecs []string
 	var timeout time.Duration
-	var confirmed, verbose, plain bool
+	var confirmed, verbose, plain, resume, rollback bool
 	command := &cobra.Command{
 		Use: "apply",
 		Short: "Execute a blue/green deployment using existing delegates",
@@ -35,6 +39,7 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if resume && rollback { return fmt.Errorf("--resume and --rollback are mutually exclusive") }
 			if len(deploymentPlan.Actions) == 0 {
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
@@ -52,7 +57,20 @@ func newApplyCommand() *cobra.Command {
 
 				Timeout: timeout,
 			}
-			if err := deployment.Execute(command.Context(), deploymentPlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain)); err != nil {
+			reversePlan, err := plan.Generate(projects.Target, projects.Current)
+			if err != nil { return err }
+			sort.Strings(routeSpecs)
+			fingerprint, err := recovery.Fingerprint(deploymentPlan, reversePlan, routeSpecs)
+			if err != nil { return err }
+			directory, err := os.UserConfigDir()
+			if err != nil { return err }
+			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), projects.Current.Name)
+			if err != nil { return err }
+			defer session.Close()
+			mode := "apply"
+			if resume { mode = "resume" }
+			if rollback { mode = "rollback" }
+			if err := session.Run(command.Context(), deploymentPlan, reversePlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain), fingerprint, mode); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(command.OutOrStdout(), "Deployment completed")
@@ -66,6 +84,8 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "Timeout per action")
 	command.Flags().BoolVar(&plain, "plain", false, "Print timestamped deployment events without animation")
 	command.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
+	command.Flags().BoolVar(&resume, "resume", false, "Resume an unfinished deployment")
+	command.Flags().BoolVar(&rollback, "rollback", false, "Restore original definitions (complete interrupted forward rollout first)")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
 	for _, flag := range []string{"old", "new", "route"} {
 		_ = command.MarkFlagRequired(flag)
