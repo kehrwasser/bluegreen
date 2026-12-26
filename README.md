@@ -92,3 +92,13 @@ traffic continuity have been verified.
 Deployment progress is printed by default. Use `bluegreen apply --verbose` or
 `bluegreen delegate up --verbose` to stream Docker output. Set `NO_COLOR=1`
 to disable Bluegreen status colors.
+
+## Known limitation: Caddy reloads under load
+
+Bluegreen uses Caddy's documented [reload command](https://caddyserver.com/docs/command-line#caddy-reload), which applies configuration through the admin API without restarting the process. The delegate supplies native JSON through /dev/stdin and addresses the local admin endpoint.
+
+On December 26, 2026, an isolated test with Caddy 2.10.2, Docker Desktop 4.6.1 and two continuously running Nginx containers recorded 22,410 successful HTTP requests and 10 empty replies (curl 52) across 100 reloads. The equally long control without reloads recorded 22,737 successful requests and zero failures. All three containers reported zero restarts. Earlier deployment tests also reproduced empty replies using native Docker and Caddy commands without Bluegreen.
+
+These observations establish that Bluegreen is not necessary to reproduce the failures; they do not establish the precise root cause or prove that Bluegreen cannot introduce additional failures. Absolute zero request loss is not guaranteed in this environment. Bluegreen does not implement retries or custom connection draining to compensate for underlying component behavior. Validate the deployment on the intended production stack.
+
+Reproduce with `bash tests/caddy-reload.sh` (optionally `SWITCHES=10` for a shorter run). The diagnostic intentionally exits nonzero when HTTP failures occur; results and reload logs are retained. The integration test also retains its strict HTTP failure criterion. Phase 6 acceptance remains subject to verification of orchestration and graceful shutdown.

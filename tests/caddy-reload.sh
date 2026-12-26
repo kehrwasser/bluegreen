@@ -10,7 +10,7 @@ pids=()
 cleanup() {
   local result=$?
   touch "$work/stop"
-  for pid in "${pids[@]}"; do wait "$pid" || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || true; done
   if [[ "$result" != 0 ]]; then docker logs "$name-proxy" > "$work/caddy.log" 2>&1 || true; fi
   docker rm -f "$name-proxy" "$name-blue" "$name-green" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
@@ -59,7 +59,7 @@ start_probes() {
 }
 stop_probes() {
   touch "$work/stop"
-  for pid in "${pids[@]}"; do wait "$pid"; done
+  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid"; done
   pids=()
 }
 report() {
