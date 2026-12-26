@@ -101,4 +101,11 @@ On December 26, 2026, an isolated test with Caddy 2.10.2, Docker Desktop 4.6.1 a
 
 These observations establish that Bluegreen is not necessary to reproduce the failures; they do not establish the precise root cause or prove that Bluegreen cannot introduce additional failures. Absolute zero request loss is not guaranteed in this environment. Bluegreen does not implement retries or custom connection draining to compensate for underlying component behavior. Validate the deployment on the intended production stack.
 
-Reproduce with `bash tests/caddy-reload.sh` (optionally `SWITCHES=10` for a shorter run). The diagnostic intentionally exits nonzero when HTTP failures occur; results and reload logs are retained. The integration test also retains its strict HTTP failure criterion. Phase 6 acceptance remains subject to verification of orchestration and graceful shutdown.
+Reproduce with `bash tests/caddy-reload.sh` (optionally `SWITCHES=10` for a shorter run). The diagnostic intentionally exits nonzero when HTTP failures occur; results and reload logs are retained. The integration test also retains its strict HTTP failure criterion. Phase 6 is closed by explicit project-owner decision under the orchestration boundary in AGENTS.md. Absolute zero HTTP errors is not a phase acceptance requirement when the underlying mechanism independently exhibits failures. The strict diagnostic tests remain unchanged.
+
+### Phase 6 closure
+
+- Sequential deployment, readiness gating, routing changes and removal of temporary instances were demonstrated in integration runs.
+- Native Docker/application graceful shutdown is used; successful server-throttled responses were observed, but overlap with the actual stop signal during a Bluegreen deployment has not been demonstrated conclusively.
+- The isolated Caddy reload limitation is accepted for phase closure, not claimed fixed. The comparative runs do not establish statistical equivalence or guarantee zero additional errors.
+- The project owner explicitly closes Phase 6 with these residual verification limitations. Phase 7 (rollback and recovery) may proceed.
