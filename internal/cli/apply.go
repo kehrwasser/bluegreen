@@ -85,7 +85,7 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().BoolVar(&plain, "plain", false, "Print timestamped deployment events without animation")
 	command.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
 	command.Flags().BoolVar(&resume, "resume", false, "Resume an unfinished deployment")
-	command.Flags().BoolVar(&rollback, "rollback", false, "Restore original definitions (complete interrupted forward rollout first)")
+	command.Flags().BoolVar(&rollback, "rollback", false, "Restore original definitions without completing failed rollout")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
 	for _, flag := range []string{"old", "new", "route"} {
 		_ = command.MarkFlagRequired(flag)

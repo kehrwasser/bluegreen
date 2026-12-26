@@ -31,3 +31,21 @@ func TestResumeAndLock(t *testing.T) {
  if err := session.Run(context.Background(), forward, plan.Result{}, runtime, "fingerprint", "resume"); err != nil { t.Fatal(err) }
  if len(runtime.calls)!=1 || runtime.calls[0]!="second" { t.Fatalf("unexpected replay: %v", runtime.calls) }
 }
+
+func TestFailedExpansionRollbackDoesNotStartTarget(t *testing.T) {
+ forward := plan.Result{Actions: []plan.Action{
+  {Kind:plan.Expand,Service:"api",Instance:"api-green"},
+  {Kind:plan.SwitchTraffic,Service:"api",Instance:"api-green"},
+  {Kind:plan.Consolidate,Service:"api",Instance:"api"},
+  {Kind:plan.SwitchTraffic,Service:"api",Instance:"api"},
+  {Kind:plan.RemoveGreen,Service:"api",Instance:"api-green"},
+ }}
+ session, err := Open(t.TempDir(), "project")
+ if err != nil { t.Fatal(err) }
+ defer session.Close()
+ runtime := &testRuntime{fail:"api-green"}
+ if err := session.Run(context.Background(), forward, plan.Result{}, runtime, "fingerprint", "apply"); err == nil { t.Fatal("expected failure") }
+ runtime = &testRuntime{}
+ if err := session.Run(context.Background(), forward, plan.Result{}, runtime, "fingerprint", "rollback"); err != nil { t.Fatal(err) }
+ if len(runtime.calls)!=2 || runtime.calls[0]!="api" || runtime.calls[1]!="api-green" { t.Fatalf("unexpected rollback: %v",runtime.calls) }
+}

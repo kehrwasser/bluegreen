@@ -20,6 +20,7 @@ type checkpoint struct {
 	Next int
 	Rollback bool
 	RollbackRequested bool
+	ForwardNext *int
 }
 
 type Session struct {
@@ -76,8 +77,7 @@ func (session *Session) save(state checkpoint) error {
 	return directory.Sync()
 }
 
-// Run resumes the first unconfirmed action. Rollback first completes the
-// forward plan, then deploys the original definitions using the reverse plan.
+// Run resumes the first unconfirmed action or restores the original definitions.
 func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, runtime deployment.Runtime, fingerprint, mode string) error {
 	state := checkpoint{Fingerprint: fingerprint}
 	data, err := os.ReadFile(session.path)
@@ -90,22 +90,68 @@ func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, r
 	} else if mode == "rollback" {
 		state.Rollback = true
 	}
-	if err := runtime.Validate(forward); err != nil { return err }
-	if err := runtime.Validate(reverse); err != nil { return err }
-	if mode == "rollback" { state.RollbackRequested = true }
-	if err := session.save(state); err != nil { return err }
-	if !state.Rollback {
-		if err := session.execute(ctx, forward, runtime, &state); err != nil { return err }
-		if state.RollbackRequested {
-			state.Rollback = true
-			state.Next = 0
-			if err := session.save(state); err != nil { return err }
+	if mode == "rollback" && !state.Rollback {
+		next := state.Next
+		state.ForwardNext = &next
+		state.Rollback = true
+		state.Next = 0
+	}
+	selected := forward
+	if state.Rollback {
+		selected = reverse
+		if state.ForwardNext != nil {
+			selected, err = interruptedRollback(forward, reverse, *state.ForwardNext)
+			if err != nil { return err }
 		}
 	}
-	if state.Rollback {
-		if err := session.execute(ctx, reverse, runtime, &state); err != nil { return err }
-	}
+	if err := runtime.Validate(selected); err != nil { return err }
+	if err := session.save(state); err != nil { return err }
+	if err := session.execute(ctx, selected, runtime, &state); err != nil { return err }
 	return os.Remove(session.path)
+}
+
+// A checkpoint denotes the next action, which may have partially executed.
+// Restore the active service first, then reverse only completed services.
+func interruptedRollback(forward, reverse plan.Result, next int) (plan.Result, error) {
+	if next < 0 || next > len(forward.Actions) || len(forward.Actions)%5 != 0 {
+		return plan.Result{}, fmt.Errorf("invalid forward checkpoint")
+	}
+	result := plan.Result{}
+	completed := map[string]bool{}
+	for index := 0; index < next/5; index++ {
+		completed[forward.Actions[index*5].Service] = true
+	}
+	if next < len(forward.Actions) {
+		base := next/5*5
+		step := next%5
+		actions := forward.Actions[base:base+5]
+		service := actions[0].Service
+		result.ServiceOrder = append(result.ServiceOrder, service)
+		if step == 4 {
+			// Original target is confirmed healthy and routed; green may be gone.
+			completed[service] = true
+		} else {
+			if step >= 2 {
+				// Green was confirmed healthy. Route to it before restoring original.
+				result.Actions = append(result.Actions, actions[1])
+				found := false
+				for _, action := range reverse.Actions {
+					if action.Service == service && action.Kind == plan.Consolidate {
+						result.Actions = append(result.Actions, action)
+						found = true
+						break
+					}
+				}
+				if !found { return plan.Result{}, fmt.Errorf("missing original definition for %s", service) }
+			}
+			// Before consolidation the original was never modified.
+			result.Actions = append(result.Actions, actions[3], actions[4])
+		}
+	}
+	for _, action := range reverse.Actions {
+		if completed[action.Service] { result.Actions = append(result.Actions, action) }
+	}
+	return result, nil
 }
 
 func (session *Session) execute(ctx context.Context, deploymentPlan plan.Result, runtime deployment.Runtime, state *checkpoint) error {

@@ -71,8 +71,7 @@ func (runtime DockerRuntime) Execute(ctx context.Context, action plan.Action) er
 	case plan.Expand, plan.Consolidate:
 		// Compose owns readiness and graceful shutdown.
 		return runtime.compose(ctx, action.Project, "up", "--detach", "--no-deps",
-			"--wait",
-			"--force-recreate", action.Instance)
+			"--wait", action.Instance)
 	case plan.SwitchTraffic:
 		route := runtime.Routes[action.Service]
 		return route.Delegate.SwitchRoute(ctx, delegate.Route{Service: action.Instance, Port: route.Port})
