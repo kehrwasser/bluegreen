@@ -12,7 +12,7 @@ jobs:
       - run: go mod tidy
       - run: git diff --exit-code -- go.mod go.sum
       - run: go mod verify
-      - run: gofmt -d internal/cli/apply.go internal/cli/apply_test.go internal/delegate/project.go internal/delegate/project_test.go internal/deployment/docker.go internal/logging/progress.go internal/logging/progress_test.go
+      - run: test -z "$(gofmt -l internal/cli/apply.go internal/cli/apply_test.go internal/delegate/project.go internal/delegate/project_test.go internal/deployment/docker.go internal/logging/progress.go internal/logging/progress_test.go)"
       - run: go test -v ./...
       - run: go vet ./...
       - run: go build ./cmd/bluegreen

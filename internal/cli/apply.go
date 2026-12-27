@@ -26,9 +26,9 @@ func newApplyCommand() *cobra.Command {
 	var timeout time.Duration
 	var confirmed, verbose, plain, resume, rollback bool
 	command := &cobra.Command{
-		Use: "apply",
+		Use:   "apply",
 		Short: "Execute a blue/green deployment using existing delegates",
-		Args: cobra.NoArgs,
+		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if !confirmed {
 				return fmt.Errorf("--yes is required to execute a deployment")
@@ -41,7 +41,9 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if resume && rollback { return fmt.Errorf("--resume and --rollback are mutually exclusive") }
+			if resume && rollback {
+				return fmt.Errorf("--resume and --rollback are mutually exclusive")
+			}
 			if len(deploymentPlan.Actions) == 0 {
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
@@ -72,18 +74,30 @@ func newApplyCommand() *cobra.Command {
 				Timeout: timeout,
 			}
 			reversePlan, err := plan.Generate(projects.Target, projects.Current)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			sort.Strings(routeSpecs)
 			fingerprint, err := recovery.Fingerprint(deploymentPlan, reversePlan, routeSpecs)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			directory, err := os.UserConfigDir()
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), projects.Current.Name)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			defer session.Close()
 			mode := "apply"
-			if resume { mode = "resume" }
-			if rollback { mode = "rollback" }
+			if resume {
+				mode = "resume"
+			}
+			if rollback {
+				mode = "rollback"
+			}
 			if err := session.Run(command.Context(), deploymentPlan, reversePlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain), fingerprint, mode); err != nil {
 				return err
 			}
@@ -142,9 +156,9 @@ func newDelegateCommand() *cobra.Command {
 	var portOffset int
 	parent := &cobra.Command{Use: "delegate", Short: "Manage independent Caddy delegates"}
 	up := &cobra.Command{
-		Use: "up",
+		Use:   "up",
 		Short: "Start one HTTP delegate for the running Compose project",
-		Args: cobra.NoArgs,
+		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			runner := delegate.DockerRunner{}
 			if verbose {
@@ -235,7 +249,7 @@ func managedRoutes(project delegate.ProjectDelegate, runner delegate.QueryRunner
 			}
 			routes[service] = deployment.ServiceRoute{
 				Delegate: delegate.ProjectSwitcher{Project: project, Service: service, Runner: runner},
-				Port: endpoint.UpstreamPort,
+				Port:     endpoint.UpstreamPort,
 			}
 			specs = append(specs, fmt.Sprintf("%s=%s,%s,%d,%d", service, project.ContainerName, endpoint.Network, endpoint.ListenerPort, endpoint.UpstreamPort))
 		}

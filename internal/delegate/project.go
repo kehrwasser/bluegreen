@@ -31,17 +31,17 @@ func (runner DockerRunner) Query(ctx context.Context, args ...string) ([]byte, e
 
 // ProjectRoute describes a published HTTP endpoint and its delegate listener.
 type ProjectRoute struct {
-	Service string
-	Network string
+	Service       string
+	Network       string
 	PublishedPort int
-	UpstreamPort int
-	ListenerPort int
+	UpstreamPort  int
+	ListenerPort  int
 }
 
 type ProjectDelegate struct {
-	Project string
+	Project       string
 	ContainerName string
-	Routes []ProjectRoute
+	Routes        []ProjectRoute
 }
 
 type portBinding struct {
@@ -49,12 +49,12 @@ type portBinding struct {
 }
 
 type composeContainer struct {
-	Project string
-	Service string
+	Project   string
+	Service   string
 	Directory string
-	Oneoff string
-	Networks map[string]json.RawMessage
-	Ports map[string][]portBinding
+	Oneoff    string
+	Networks  map[string]json.RawMessage
+	Ports     map[string][]portBinding
 }
 
 // Inspect only metadata needed for discovery; never retrieve container environments.
@@ -125,7 +125,7 @@ func projectRoutes(containers []composeContainer, offset int) (ProjectDelegate, 
 				if err != nil || !validPort(published) || published > 65535-offset {
 					return ProjectDelegate{}, fmt.Errorf("invalid delegate port for %s:%s; choose --port-offset", container.Service, binding.HostPort)
 				}
-				route := ProjectRoute{container.Service, networks[0], published, upstream, published+offset}
+				route := ProjectRoute{container.Service, networks[0], published, upstream, published + offset}
 				if previous, ok := seen[route.ListenerPort]; ok {
 					if previous != route {
 						return ProjectDelegate{}, fmt.Errorf("delegate listener port %d is ambiguous", route.ListenerPort)
@@ -157,7 +157,7 @@ func (project ProjectDelegate) Start(ctx context.Context, runner QueryRunner) er
 	// All listeners are unique; Docker is responsible for host port conflicts.
 	networks := map[string]bool{}
 	args := []string{"run", "--detach", "--name", project.ContainerName,
-		"--label", projectLabel+"="+project.Project, "--label", routesLabel+"="+string(routes),
+		"--label", projectLabel + "=" + project.Project, "--label", routesLabel + "=" + string(routes),
 		"--restart", "unless-stopped"}
 	for _, route := range project.Routes {
 		networks[route.Network] = true
@@ -241,7 +241,7 @@ func (project ProjectDelegate) initialConfig() ([]byte, error) {
 	}
 	return json.Marshal(map[string]any{
 		"admin": map[string]any{"listen": "127.0.0.1:2019"},
-		"apps": map[string]any{"http": map[string]any{"servers": servers}},
+		"apps":  map[string]any{"http": map[string]any{"servers": servers}},
 	})
 }
 
@@ -250,8 +250,8 @@ func projectServer(route ProjectRoute, instance string) map[string]any {
 		"listen": []string{fmt.Sprintf(":%d", route.ListenerPort)},
 		"routes": []any{map[string]any{
 			"handle": []any{map[string]any{
-				"handler": "reverse_proxy",
-				"upstreams": []any{map[string]any{"dial": net.JoinHostPort(instance, strconv.Itoa(route.UpstreamPort))}},
+				"handler":            "reverse_proxy",
+				"upstreams":          []any{map[string]any{"dial": net.JoinHostPort(instance, strconv.Itoa(route.UpstreamPort))}},
 				"stream_close_delay": "5m",
 			}},
 		}},
@@ -263,7 +263,7 @@ func projectServer(route ProjectRoute, instance string) map[string]any {
 type ProjectSwitcher struct {
 	Project ProjectDelegate
 	Service string
-	Runner QueryRunner
+	Runner  QueryRunner
 }
 
 func (switcher ProjectSwitcher) SwitchRoute(ctx context.Context, route Route) error {

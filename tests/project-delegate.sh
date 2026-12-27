@@ -6,8 +6,14 @@ work="$(mktemp -d)"
 project="bgauto$(date +%s)$$"
 delegate="bluegreen-${project}-delegate"
 cleanup() {
-  docker rm -f "$delegate" >/dev/null 2>&1 || true
-  docker compose -f "$work/compose.old.yml" down --remove-orphans >/dev/null 2>&1 || true
+  status=$?
+  if [[ "$status" != 0 ]]; then
+    docker ps -a --filter "label=com.docker.compose.project=$project" || true
+    docker logs "$delegate" 2>&1 || true
+    docker compose -f "$work/compose.old.yml" logs || true
+  fi
+  docker rm -fv "$delegate" >/dev/null 2>&1 || true
+  docker compose -f "$work/compose.old.yml" down --remove-orphans --volumes >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -31,11 +37,22 @@ done
 cd "$work"
 docker compose -f compose.old.yml up -d --wait
 ./bluegreen delegate up
-curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:38080 | grep -Fx frontend-old
-curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:38081 | grep -Fx backend-old
+check_response() {
+  local url="$1" expected="$2" response
+  response="$(curl --noproxy '*' --fail --silent --show-error --retry 8 --retry-all-errors --max-time 10 "$url")"
+  printf '%s -> %s\n' "$url" "$response"
+  if [[ "$response" != "$expected" ]]; then
+    echo "Expected: $expected" >&2
+    return 1
+  fi
+}
+check_response http://127.0.0.1:28080 frontend-old
+check_response http://127.0.0.1:28081 backend-old
+check_response http://127.0.0.1:38080 frontend-old
+check_response http://127.0.0.1:38081 backend-old
 ./bluegreen apply --old compose.old.yml --new compose.new.yml --yes --plain
-curl --fail --silent http://127.0.0.1:38080 | grep -Fx frontend-new
-curl --fail --silent http://127.0.0.1:38081 | grep -Fx backend-new
+check_response http://127.0.0.1:38080 frontend-new
+check_response http://127.0.0.1:38081 backend-new
 [[ "$(docker ps --filter "label=io.bluegreen.project=$project" --format '{{.Names}}')" == "$delegate" ]]
 [[ -z "$(docker ps -a --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=frontend-green" --format '{{.ID}}')" ]]
 [[ -z "$(docker ps -a --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=backend-green" --format '{{.ID}}')" ]]

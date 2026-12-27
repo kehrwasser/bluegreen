@@ -14,22 +14,22 @@ import (
 )
 
 type serviceState struct {
-	name string
-	original string
-	green string
-	traffic string
-	delegate string
+	name      string
+	original  string
+	green     string
+	traffic   string
+	delegate  string
 	endpoints [][]string
 }
 
 type Progress struct {
 	deployment.Runtime
-	output io.Writer
-	color bool
+	output      io.Writer
+	color       bool
 	interactive bool
-	services []*serviceState
-	lines int
-	started time.Time
+	services    []*serviceState
+	lines       int
+	started     time.Time
 }
 
 func New(runtime deployment.Runtime, output io.Writer, order, routes []string, verbose bool) *Progress {

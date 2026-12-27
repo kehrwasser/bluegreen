@@ -17,7 +17,7 @@ type RouteSwitcher interface {
 
 type ServiceRoute struct {
 	Delegate RouteSwitcher
-	Port int
+	Port     int
 }
 
 type DockerRuntime struct {
@@ -110,4 +110,3 @@ func (runtime DockerRuntime) compose(ctx context.Context, project *types.Project
 	}
 	return err
 }
-
