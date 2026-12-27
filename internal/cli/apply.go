@@ -1,11 +1,12 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
-	"github.com/kehrwasser/bluegreen/internal/recovery"
 	"strconv"
 	"strings"
 	"time"
@@ -13,8 +14,9 @@ import (
 	"github.com/kehrwasser/bluegreen/internal/compose"
 	"github.com/kehrwasser/bluegreen/internal/delegate"
 	"github.com/kehrwasser/bluegreen/internal/deployment"
-	"github.com/kehrwasser/bluegreen/internal/plan"
 	"github.com/kehrwasser/bluegreen/internal/logging"
+	"github.com/kehrwasser/bluegreen/internal/plan"
+	"github.com/kehrwasser/bluegreen/internal/recovery"
 	"github.com/spf13/cobra"
 )
 
@@ -48,9 +50,21 @@ func newApplyCommand() *cobra.Command {
 			if verbose {
 				runner.Output = command.ErrOrStderr()
 			}
-			routes, err := parseRoutes(routeSpecs, runner)
-			if err != nil {
-				return err
+			var routes map[string]deployment.ServiceRoute
+			if len(routeSpecs) == 0 {
+				project, err := delegate.FindProjectDelegate(command.Context(), runner, projects.Current.Name)
+				if err != nil {
+					return err
+				}
+				routes, routeSpecs, err = managedRoutes(project, runner, projects, deploymentPlan.ServiceOrder)
+				if err != nil {
+					return err
+				}
+			} else {
+				routes, err = parseRoutes(routeSpecs, runner)
+				if err != nil {
+					return err
+				}
 			}
 			runtime := deployment.DockerRuntime{
 				Runner: runner, Routes: routes,
@@ -87,7 +101,7 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().BoolVar(&resume, "resume", false, "Resume an unfinished deployment")
 	command.Flags().BoolVar(&rollback, "rollback", false, "Restore original definitions without completing failed rollout")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
-	for _, flag := range []string{"old", "new", "route"} {
+	for _, flag := range []string{"old", "new"} {
 		_ = command.MarkFlagRequired(flag)
 	}
 	return command
@@ -123,16 +137,46 @@ func parseRoutes(specs []string, runner delegate.Runner) (map[string]deployment.
 func newDelegateCommand() *cobra.Command {
 	var config delegate.Config
 	var route delegate.Route
-	var verbose bool
+	var verbose, jsonOutput bool
+	var projectName string
+	var portOffset int
 	parent := &cobra.Command{Use: "delegate", Short: "Manage independent Caddy delegates"}
 	up := &cobra.Command{
 		Use: "up",
-		Short: "Start a delegate with its initial route",
+		Short: "Start one HTTP delegate for the running Compose project",
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			runner := delegate.DockerRunner{}
 			if verbose {
 				runner.Output = command.ErrOrStderr()
+			}
+			if config.ContainerName == "" && config.Network == "" && config.HostPort == 0 && route.Service == "" && route.Port == 0 {
+				directory, err := os.Getwd()
+				if err != nil {
+					return err
+				}
+				project, err := delegate.DiscoverProject(command.Context(), runner, directory, projectName, portOffset)
+				if err != nil {
+					return err
+				}
+				if err := project.Start(command.Context(), runner); err != nil {
+					return err
+				}
+				output := command.OutOrStdout()
+				if jsonOutput {
+					return json.NewEncoder(output).Encode(project)
+				}
+				fmt.Fprintf(output, "Delegate: %s (project %s)\n", project.ContainerName, project.Project)
+				for _, endpoint := range project.Routes {
+					fmt.Fprintf(output, "  Published port %d -> %s:%d\n    Host proxy: http://127.0.0.1:%d\n    Network proxy: http://%s:%d (network %s)\n",
+						endpoint.PublishedPort, endpoint.Service, endpoint.UpstreamPort,
+						endpoint.ListenerPort, project.ContainerName, endpoint.ListenerPort, endpoint.Network)
+				}
+				fmt.Fprintln(output, "Point your existing reverse proxy at these HTTP endpoints before applying. Original ports are unchanged.")
+				return nil
+			}
+			if command.Flags().Changed("project") || command.Flags().Changed("port-offset") || jsonOutput {
+				return fmt.Errorf("--project, --port-offset and --json are only supported in automatic mode")
 			}
 			proxy, err := delegate.New(config, runner)
 			if err != nil {
@@ -154,9 +198,64 @@ func newDelegateCommand() *cobra.Command {
 	up.Flags().IntVar(&config.HostPort, "host-port", 0, "Local proxy port")
 	up.Flags().StringVar(&route.Service, "service", "", "Initial upstream service")
 	up.Flags().IntVar(&route.Port, "port", 0, "Upstream internal port")
-	for _, flag := range []string{"name", "network", "host-port", "service", "port"} {
-		_ = up.MarkFlagRequired(flag)
-	}
+	up.Flags().StringVar(&projectName, "project", "", "Running Compose project (default: current directory)")
+	up.Flags().IntVar(&portOffset, "port-offset", 10000, "Add this offset to each published port")
+	up.Flags().BoolVar(&jsonOutput, "json", false, "Output managed endpoints as JSON")
 	parent.AddCommand(up)
 	return parent
+}
+
+func managedRoutes(project delegate.ProjectDelegate, runner delegate.QueryRunner, projects compose.DeploymentProjects, order []string) (map[string]deployment.ServiceRoute, []string, error) {
+	routes := map[string]deployment.ServiceRoute{}
+	var specs []string
+	for _, service := range order {
+		current := projects.Current.Services[service]
+		target := projects.Target.Services[service]
+		if !reflect.DeepEqual(current.Ports, target.Ports) || !reflect.DeepEqual(current.Networks, target.Networks) {
+			return nil, nil, fmt.Errorf("managed delegate requires unchanged ports and networks for %s", service)
+		}
+		for _, endpoint := range project.Routes {
+			if endpoint.Service != service {
+				continue
+			}
+			matchingNetwork := false
+			for key := range current.Networks {
+				if projects.Current.Networks[key].Name == endpoint.Network {
+					matchingNetwork = true
+				}
+			}
+			matchingPort := false
+			for _, port := range current.Ports {
+				if int(port.Target) == endpoint.UpstreamPort && port.Published == strconv.Itoa(endpoint.PublishedPort) && (port.Protocol == "tcp" || port.Protocol == "") {
+					matchingPort = true
+				}
+			}
+			if !matchingNetwork || !matchingPort {
+				return nil, nil, fmt.Errorf("delegate endpoint for %s does not match Compose ports/network; verify the delegate configuration", service)
+			}
+			routes[service] = deployment.ServiceRoute{
+				Delegate: delegate.ProjectSwitcher{Project: project, Service: service, Runner: runner},
+				Port: endpoint.UpstreamPort,
+			}
+			specs = append(specs, fmt.Sprintf("%s=%s,%s,%d,%d", service, project.ContainerName, endpoint.Network, endpoint.ListenerPort, endpoint.UpstreamPort))
+		}
+		if _, exists := routes[service]; !exists {
+			return nil, nil, fmt.Errorf("no delegated HTTP endpoint for modified service %s; configure an explicit route", service)
+		}
+		for _, port := range current.Ports {
+			if port.Protocol != "" && port.Protocol != "tcp" {
+				return nil, nil, fmt.Errorf("non-TCP published port on %s cannot be delegated by Caddy HTTP", service)
+			}
+			found := false
+			for _, endpoint := range project.Routes {
+				if endpoint.Service == service && endpoint.UpstreamPort == int(port.Target) && strconv.Itoa(endpoint.PublishedPort) == port.Published {
+					found = true
+				}
+			}
+			if !found {
+				return nil, nil, fmt.Errorf("published port %s:%d on %s is not delegated", port.Published, port.Target, service)
+			}
+		}
+	}
+	return routes, specs, nil
 }

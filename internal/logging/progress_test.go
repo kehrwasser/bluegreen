@@ -14,7 +14,7 @@ type fakeRuntime struct { err error }
 func (runtime fakeRuntime) Validate(plan.Result) error { return nil }
 func (runtime fakeRuntime) Execute(context.Context, plan.Action) error { return runtime.err }
 
-func TestProgressShowsConfirmedTrafficAndHealth(t *testing.T) {
+func TestProgressShowsConfirmedTrafficAndReadiness(t *testing.T) {
 	var output bytes.Buffer
 	progress := New(fakeRuntime{}, &output, []string{"api"}, []string{"api=proxy,app_default,8081,80"}, false)
 	for _, action := range []plan.Action{
@@ -23,7 +23,7 @@ func TestProgressShowsConfirmedTrafficAndHealth(t *testing.T) {
 	} {
 		if err := progress.Execute(context.Background(), action); err != nil { t.Fatal(err) }
 	}
-	if !strings.Contains(output.String(), "api-green  Healthy (last check)  [TRAFFIC]") || !strings.Contains(output.String(), "http://127.0.0.1:8081") { t.Fatal(output.String()) }
+	if !strings.Contains(output.String(), "api-green  Ready (Compose --wait)  [TRAFFIC]") || !strings.Contains(output.String(), "http://127.0.0.1:8081") { t.Fatal(output.String()) }
 	if strings.Contains(output.String(), "\x1b[") { t.Fatal("redirected output must not contain terminal escapes") }
 }
 

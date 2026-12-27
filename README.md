@@ -75,19 +75,58 @@ Never switch traffic before readiness checks pass. Docker Compose handles gracef
 
 ## Deployment execution (Phase 6)
 
-Provision one delegate per routed service on the existing application network:
+Start the existing application first. From the Compose project directory:
+
+```bash
+docker compose -f compose.old.yml up -d
+bluegreen delegate up
+# Point your existing reverse proxy at the reported delegate endpoint(s).
+bluegreen apply --old compose.old.yml --new compose.new.yml --yes
+```
+
+One persistent Caddy container (`bluegreen-<project>-delegate`) discovers the
+running project's published TCP ports from Docker. For a service with
+`8080:80`, the delegate listens at `http://127.0.0.1:18080` on the host
+and at `http://bluegreen-<project>-delegate:18080` on the service network.
+Both forward to `frontend:80` when the service is named frontend.
+The original host port remains unchanged. Rewire your outer proxy once;
+Bluegreen does not edit its configuration. All relevant HTTP traffic must
+go through the delegate before applying. Direct calls to the original
+service or host port are not protected during consolidation.
+
+The default offset is 10000; use `--port-offset 20000` to choose another
+offset if needed, or `--project NAME` to select an explicitly named running
+project. Docker rejects host port conflicts. Overflow and ambiguous
+listeners are rejected. `delegate up --json` prints structured endpoint
+metadata. Multiple published ports and multiple services share one Caddy
+container; switching one service only changes that service's listeners.
+Unpublished services (e.g. Redis without ports) are left alone. Automatic
+mode assumes published TCP endpoints are HTTP; it is not a generic TCP or
+UDP forwarder. Currently each published service must have one user-defined
+network and static published ports; automatic apply rejects changed port
+or network definitions and modified services without a suitable delegate.
+Use Compose files whose project name matches the running project.
+
+A Compose healthcheck is optional. Docker Compose `up --wait` uses the
+container healthcheck when available (including image-defined checks);
+otherwise it only waits for running state. Bluegreen cannot infer
+application readiness without a healthcheck. For production, configure
+meaningful native readiness checks and graceful shutdown. Bluegreen does
+not add probes or implement connection draining.
+
+The explicit single-service delegate syntax remains available:
 
 ```bash
 bluegreen delegate up --name frontend-proxy --network app_default --host-port 8081 --service frontend --port 80
 bluegreen apply --old compose.old.yml --new compose.new.yml --route frontend=frontend-proxy,app_default,8081,80 --yes
 ```
 
-Wire all relevant traffic through the delegate before applying. Repeat --route
-for each modified service, using a distinct delegate. Explicit Compose
-healthchecks are required. Docker Compose waits for readiness and uses native graceful shutdown. Applications must handle the configured stop signal and complete in-flight requests within stop_grace_period. Bluegreen does not implement connection draining.
-The CLI stops on failure; rollback and recovery are not implemented.
-Do not use this on production workloads until real Docker integration and
-traffic continuity have been verified.
+Repeat explicit --route for each modified service, using distinct manual
+delegates. The managed project delegate does not require --route.
+Use `--resume` or `--rollback` as described below after failures.
+The delegate stays running independently of the application. To uninstall
+it, first point the outer proxy directly at the application again, then
+remove the managed container with `docker rm -f bluegreen-<project>-delegate`.
 
 Deployment progress is printed by default. Use `bluegreen apply --verbose` or
 `bluegreen delegate up --verbose` to stream Docker output. Set `NO_COLOR=1`

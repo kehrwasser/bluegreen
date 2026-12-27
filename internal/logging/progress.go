@@ -19,9 +19,7 @@ type serviceState struct {
 	green string
 	traffic string
 	delegate string
-	hostPort string
-	upstreamPort string
-	network string
+	endpoints [][]string
 }
 
 type Progress struct {
@@ -42,7 +40,8 @@ func New(runtime deployment.Runtime, output io.Writer, order, routes []string, v
 			service, value, _ := strings.Cut(route, "=")
 			fields := strings.Split(value, ",")
 			if service == name && len(fields) == 4 {
-				state.delegate, state.network, state.hostPort, state.upstreamPort = fields[0], fields[1], fields[2], fields[3]
+				state.delegate = fields[0]
+				state.endpoints = append(state.endpoints, fields)
 			}
 		}
 		progress.services = append(progress.services, state)
@@ -67,7 +66,7 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 	}
 	switch action.Kind {
 	case plan.Expand:
-		*status = "Starting / waiting for health"
+		*status = "Starting / waiting for readiness"
 	case plan.Consolidate:
 		*status = "Graceful stop / recreate / wait"
 	case plan.RemoveGreen:
@@ -106,7 +105,13 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 			}
 			switch action.Kind {
 			case plan.Expand, plan.Consolidate:
-				*status = "Healthy (last check)"
+				*status = "Ready (Compose --wait)"
+				if action.Project != nil {
+					service := action.Project.Services[action.Instance]
+					if check := service.HealthCheck; check != nil && !check.Disable && len(check.Test) > 0 && check.Test[0] != "NONE" {
+						*status = "Healthy (last check)"
+					}
+				}
 			case plan.SwitchTraffic:
 				state.traffic = action.Instance
 			case plan.RemoveGreen:
@@ -139,9 +144,11 @@ func (progress *Progress) render(spinner, active string) {
 		if state.green != "" {
 			lines = append(lines, "  "+progress.instance(state.name+"-green", state.green, state.traffic, "32"))
 		}
-		lines = append(lines, fmt.Sprintf("  Delegate: %s", state.delegate),
-			fmt.Sprintf("  http://127.0.0.1:%s -> %s:%s", state.hostPort, state.traffic, state.upstreamPort),
-			"  Network: "+state.network)
+		lines = append(lines, fmt.Sprintf("  Delegate: %s", state.delegate))
+		for _, endpoint := range state.endpoints {
+			lines = append(lines, fmt.Sprintf("  http://127.0.0.1:%s -> %s:%s", endpoint[2], state.traffic, endpoint[3]),
+				"  Network: "+endpoint[1])
+		}
 	}
 	if progress.interactive && progress.lines > 0 {
 		fmt.Fprintf(progress.output, "\r\x1b[%dA\x1b[J", progress.lines)
@@ -163,7 +170,7 @@ func (progress *Progress) instance(name, status, traffic, color string) string {
 		label = "  " + Colored(progress.color, "32", "[TRAFFIC]")
 	}
 	statusColor := "33"
-	if strings.HasPrefix(status, "Healthy") {
+	if strings.HasPrefix(status, "Healthy") || strings.HasPrefix(status, "Ready") {
 		statusColor = "32"
 	} else if status == "Error" {
 		statusColor = "31"

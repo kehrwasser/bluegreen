@@ -44,10 +44,8 @@ func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
 			if action.Project == nil {
 				return fmt.Errorf("missing Compose state for %q", action.Instance)
 			}
-			service, exists := action.Project.Services[action.Instance]
-			if !exists || service.HealthCheck == nil || service.HealthCheck.Disable ||
-				len(service.HealthCheck.Test) == 0 || service.HealthCheck.Test[0] == "NONE" {
-				return fmt.Errorf("explicit enabled healthcheck required for %q", action.Instance)
+			if _, exists := action.Project.Services[action.Instance]; !exists {
+				return fmt.Errorf("missing Compose service %q", action.Instance)
 			}
 			if _, err := action.Project.MarshalYAML(); err != nil {
 				return fmt.Errorf("invalid Compose state: %w", err)
