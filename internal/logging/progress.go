@@ -144,6 +144,10 @@ func (progress *Progress) render(spinner, active string) {
 		if state.green != "" {
 			lines = append(lines, "  "+progress.instance(state.name+"-green", state.green, state.traffic, "32"))
 		}
+		if len(state.endpoints) == 0 {
+			lines = append(lines, "  Traffic: "+state.traffic)
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("  Delegate: %s", state.delegate))
 		for _, endpoint := range state.endpoints {
 			lines = append(lines, fmt.Sprintf("  http://127.0.0.1:%s -> %s:%s", endpoint[2], state.traffic, endpoint[3]),
