@@ -38,7 +38,7 @@ func newDelegateListCommand() *cobra.Command {
 						upstream = "Unknown (live routing unavailable)"
 					}
 					fmt.Fprintf(output, "  %s | http://127.0.0.1:%d -> %s\n  Network: %s | http://%s:%d\n",
-						route.Service, route.ListenerPort, upstream, route.Network, proxy.ContainerName, route.ListenerPort)
+						route.Service, route.ListenerPort, upstream, route.Network, proxy.ContainerName, route.NetworkPort)
 				}
 			}
 			return nil
@@ -50,7 +50,7 @@ func newDelegateListCommand() *cobra.Command {
 }
 
 func newDelegateDownCommand() *cobra.Command {
-	var project string
+	var project, service string
 	var redirected bool
 	command := &cobra.Command{
 		Use:   "down",
@@ -65,8 +65,20 @@ func newDelegateDownCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if service != "" {
+				var matching []delegate.Status
+				for _, proxy := range delegates {
+					for _, route := range proxy.Routes {
+						if route.Service == service {
+							matching = append(matching, proxy)
+							break
+						}
+					}
+				}
+				delegates = matching
+			}
 			if len(delegates) != 1 {
-				return fmt.Errorf("expected exactly one managed delegate; use --project to select it")
+				return fmt.Errorf("expected exactly one managed delegate; use --project and optionally --service to select it")
 			}
 			proxy := delegates[0]
 			directory, err := os.UserConfigDir()
@@ -93,6 +105,7 @@ func newDelegateDownCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&project, "project", "", "Compose project (required if multiple delegates exist)")
+	command.Flags().StringVar(&service, "service", "", "Select delegate serving this service; removes the whole delegate")
 	command.Flags().BoolVar(&redirected, "confirm-proxy-redirected", false, "Confirm outer proxy no longer uses this delegate")
 	return command
 }

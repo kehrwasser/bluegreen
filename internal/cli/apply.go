@@ -211,9 +211,35 @@ func newDelegateCommand() *cobra.Command {
 				fmt.Fprintln(output, "Point your existing reverse proxy at these HTTP endpoints before applying. Original ports are unchanged.")
 				return nil
 			}
-			if command.Flags().Changed("project") || command.Flags().Changed("port-offset") || jsonOutput {
-				return fmt.Errorf("--project, --port-offset and --json are only supported in automatic mode")
+			if command.Flags().Changed("port-offset") || jsonOutput {
+				return fmt.Errorf("--port-offset and --json are only supported in automatic mode")
 			}
+			label, err := runner.Query(command.Context(), "network", "inspect", "--format", `{{index .Labels "com.docker.compose.project"}}`, config.Network)
+			if err != nil {
+				return fmt.Errorf("identify the Compose project for the manual delegate: %w", err)
+			}
+			networkProject := strings.TrimSpace(string(label))
+			if networkProject == "<no value>" {
+				networkProject = ""
+			}
+			if projectName == "" {
+				projectName = networkProject
+			} else if networkProject != "" && projectName != networkProject {
+				return fmt.Errorf("--project does not match the Compose network owner %q", networkProject)
+			}
+			if projectName == "" {
+				return fmt.Errorf("manual delegate on a non-Compose network requires --project for safe discovery and removal")
+			}
+			config.Project = projectName
+			configDirectory, err := os.UserConfigDir()
+			if err != nil {
+				return err
+			}
+			session, err := recovery.Open(filepath.Join(configDirectory, "bluegreen", "deployments"), config.Project)
+			if err != nil {
+				return err
+			}
+			defer session.Close()
 			proxy, err := delegate.New(config, runner)
 			if err != nil {
 				return err

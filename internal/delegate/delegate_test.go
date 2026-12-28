@@ -89,3 +89,20 @@ func assertRoute(t *testing.T, config, upstream string) {
 		t.Fatalf("expected upstream %s in config", upstream)
 	}
 }
+
+func TestManualDelegateCarriesProjectOwnership(t *testing.T) {
+	runner := &recordingRunner{}
+	proxy, err := New(Config{Project: "app", ContainerName: "manual", Network: "app_default", HostPort: 8081}, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proxy.Start(context.Background(), Route{Service: "frontend", Port: 80}); err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(runner.calls[0].args, " ")
+	for _, expected := range []string{"io.bluegreen.project=app", "io.bluegreen.legacy=true", "io.bluegreen.routes="} {
+		if !strings.Contains(args, expected) {
+			t.Fatalf("missing ownership label %q", expected)
+		}
+	}
+}

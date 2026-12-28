@@ -74,6 +74,7 @@ func (runner DockerRunner) Run(ctx context.Context, input []byte, args ...string
 }
 
 type Config struct {
+	Project string
 	ContainerName string
 	Network string
 	HostPort int
@@ -101,6 +102,9 @@ func New(config Config, runner Runner) (*Delegate, error) {
 	if !validPort(config.HostPort) {
 		return nil, fmt.Errorf("invalid host port")
 	}
+	if config.Project != "" && !validName.MatchString(config.Project) {
+		return nil, fmt.Errorf("invalid Compose project name")
+	}
 	if runner == nil {
 		return nil, fmt.Errorf("Docker runner is required")
 	}
@@ -116,13 +120,21 @@ func (delegate *Delegate) Start(ctx context.Context, route Route) error {
 	}
 	// The initial JSON is passed as a positional shell argument, not shell code.
 	// exec makes Caddy the container's main process.
-	return delegate.runner.Run(ctx, nil, "run", "--detach",
-		"--name", delegate.config.ContainerName,
+	args := []string{"run", "--detach", "--name", delegate.config.ContainerName}
+	if delegate.config.Project != "" {
+		routes, err := json.Marshal([]ProjectRoute{{Service: route.Service, Network: delegate.config.Network, UpstreamPort: route.Port, ListenerPort: delegate.config.HostPort}})
+		if err != nil {
+			return err
+		}
+		args = append(args, "--label", projectLabel+"="+delegate.config.Project, "--label", routesLabel+"="+string(routes), "--label", legacyLabel+"=true")
+	}
+	args = append(args,
 		"--network", delegate.config.Network,
 		"--publish", fmt.Sprintf("127.0.0.1:%d:%d", delegate.config.HostPort, proxyPort),
 		"--restart", "unless-stopped",
 		"--entrypoint", "/bin/sh", caddyImage,
 		"-c", "printf '%s' \"$1\" > /config/bluegreen.json && exec caddy run --config /config/bluegreen.json", "bluegreen", string(config))
+	return delegate.runner.Run(ctx, nil, args...)
 }
 
 // SwitchRoute atomically loads a new Caddy configuration through its local
@@ -177,3 +189,4 @@ func (writer *lockedWriter) Write(data []byte) (int, error) {
 	defer writer.mu.Unlock()
 	return writer.writer.Write(data)
 }
+

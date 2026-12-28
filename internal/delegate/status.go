@@ -18,7 +18,8 @@ type Status struct {
 
 type RouteStatus struct {
 	ProjectRoute
-	Upstream string
+	Upstream    string
+	NetworkPort int
 }
 
 // LiveUpstreams reads the actual Caddy configuration through its internal admin API.
@@ -72,11 +73,11 @@ func List(ctx context.Context, runner QueryRunner, project string) ([]Status, er
 	}
 	result := []Status{}
 	for _, id := range strings.Fields(string(ids)) {
-		data, err := runner.Query(ctx, "inspect", "--format", `{"Project":{{json (index .Config.Labels "io.bluegreen.project")}},"Name":{{json .Name}},"State":{{json .State.Status}},"Routes":{{json (index .Config.Labels "io.bluegreen.routes")}}}`, id)
+		data, err := runner.Query(ctx, "inspect", "--format", `{"Project":{{json (index .Config.Labels "io.bluegreen.project")}},"Name":{{json .Name}},"State":{{json .State.Status}},"Routes":{{json (index .Config.Labels "io.bluegreen.routes")}},"Legacy":{{json (index .Config.Labels "io.bluegreen.legacy")}}}`, id)
 		if err != nil {
 			return nil, err
 		}
-		var meta struct{ Project, Name, State, Routes string }
+		var meta struct{ Project, Name, State, Routes, Legacy string }
 		if err := json.Unmarshal(data, &meta); err != nil {
 			return nil, err
 		}
@@ -90,7 +91,11 @@ func List(ctx context.Context, runner QueryRunner, project string) ([]Status, er
 			live, _ = LiveUpstreams(ctx, runner, id)
 		}
 		for _, route := range routes {
-			status.Routes = append(status.Routes, RouteStatus{ProjectRoute: route, Upstream: live[fmt.Sprintf(":%d", route.ListenerPort)]})
+			networkPort := route.ListenerPort
+			if meta.Legacy == "true" {
+				networkPort = proxyPort
+			}
+			status.Routes = append(status.Routes, RouteStatus{ProjectRoute: route, Upstream: live[fmt.Sprintf(":%d", networkPort)], NetworkPort: networkPort})
 		}
 		result = append(result, status)
 	}

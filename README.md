@@ -174,6 +174,9 @@ The previous `--old`, `--new` and `--yes` flags remain compatibility aliases;
 The delegate list reads live Caddy routing, not the initial route labels.
 Stopped or unreachable delegates report unknown routing. Removal targets only
 the labeled managed delegate, and refuses while a deployment checkpoint exists.
+New manually named delegates are also labeled and discoverable. Specify
+`--project` for manual delegates on an external network without Compose labels;
+use `delegate down --project NAME --service SERVICE` to disambiguate them.
 Older manually named, unlabeled delegates cannot be safely discovered or removed
 automatically; migrate by redirecting traffic away, removing the old container
 manually, then installing a project-managed delegate.

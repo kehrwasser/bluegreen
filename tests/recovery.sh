@@ -141,3 +141,9 @@ expect_version old
 no_green
 echo "PASS: interrupted rollback resumed"
 
+
+"$work/bluegreen" delegate list --project "$project" | grep 'api:80'
+"$work/bluegreen" delegate down --project "$project" --service api --confirm-proxy-redirected
+[[ -n "$(docker compose -f "$work/old.yml" ps -q api)" ]]
+[[ -z "$(docker ps -a --filter "label=io.bluegreen.project=$project" --format '{{.ID}}')" ]]
+echo "PASS: manually configured delegate discovered and removed by project/service"

@@ -14,6 +14,7 @@ import (
 
 const projectLabel = "io.bluegreen.project"
 const routesLabel = "io.bluegreen.routes"
+const legacyLabel = "io.bluegreen.legacy"
 
 // QueryRunner separates read-only Docker queries from mutations.
 type QueryRunner interface {
@@ -189,7 +190,8 @@ func FindProjectDelegate(ctx context.Context, runner QueryRunner, project string
 	if !validName.MatchString(project) {
 		return ProjectDelegate{}, fmt.Errorf("invalid Compose project name")
 	}
-	ids, err := runner.Query(ctx, "ps", "--filter", "label="+projectLabel+"="+project, "--format", "{{.ID}}")
+	name := "bluegreen-" + project + "-delegate"
+	ids, err := runner.Query(ctx, "ps", "--filter", "label="+projectLabel+"="+project, "--filter", "name=^/"+name+"$", "--format", "{{.ID}}")
 	if err != nil {
 		return ProjectDelegate{}, err
 	}
@@ -197,7 +199,6 @@ func FindProjectDelegate(ctx context.Context, runner QueryRunner, project string
 	if len(containers) != 1 {
 		return ProjectDelegate{}, fmt.Errorf("expected one running managed delegate for %s; run bluegreen delegate up or start the existing delegate", project)
 	}
-	name := "bluegreen-" + project + "-delegate"
 	output, err := runner.Query(ctx, "inspect", "--format", `{{index .Config.Labels "io.bluegreen.routes"}}`, containers[0])
 	if err != nil {
 		return ProjectDelegate{}, err
@@ -309,3 +310,4 @@ func (switcher ProjectSwitcher) updatedConfig(live []byte, instance string) ([]b
 	}
 	return json.Marshal(config)
 }
+
