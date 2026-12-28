@@ -104,7 +104,10 @@ func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, r
 			if err != nil { return err }
 		}
 	}
-	if err := runtime.Validate(selected); err != nil { return err }
+	if state.Next < 0 || state.Next > len(selected.Actions) { return fmt.Errorf("invalid checkpoint index") }
+ remaining := selected
+ remaining.Actions = selected.Actions[state.Next:]
+ if err := runtime.Validate(remaining); err != nil { return err }
 	if err := session.save(state); err != nil { return err }
 	if err := session.execute(ctx, selected, runtime, &state); err != nil { return err }
 	return os.Remove(session.path)
@@ -164,4 +167,13 @@ func (session *Session) execute(ctx context.Context, deploymentPlan plan.Result,
 		if err := session.save(*state); err != nil { return err }
 	}
 	return nil
+}
+
+
+// HasPending reports whether removing the delegate would abandon recovery state.
+// The caller must hold the project session lock.
+func (session *Session) HasPending() (bool, error) {
+	_, err := os.Stat(session.path)
+	if os.IsNotExist(err) { return false, nil }
+	return err == nil, err
 }

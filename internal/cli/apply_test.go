@@ -14,11 +14,11 @@ import (
 	"github.com/kehrwasser/bluegreen/internal/plan"
 )
 
-func TestApplyRequiresConfirmation(t *testing.T) {
+func TestApplyRequiresComposePaths(t *testing.T) {
 	var output bytes.Buffer
-	err := Run(context.Background(), []string{"apply", "--old", "old.yml", "--new", "new.yml", "--route", "frontend=proxy,app_default,8081,80"}, &output, &output)
-	if err == nil || err.Error() != "--yes is required to execute a deployment" {
-		t.Fatalf("expected confirmation error, got %v", err)
+	err := Run(context.Background(), []string{"apply", "--current", "old.yml"}, &output, &output)
+	if err == nil || err.Error() != "--current and --target must be non-empty paths" {
+		t.Fatalf("expected missing paths error, got %v", err)
 	}
 }
 
@@ -58,10 +58,15 @@ func TestManagedRoutesUseNormalizedComposePortsWithoutHealthcheck(t *testing.T) 
 		t.Fatal(err)
 	}
 	runtime := deployment.DockerRuntime{Runner: delegate.DockerRunner{}, Routes: routes, Timeout: time.Minute}
+	if err := runtime.Validate(deploymentPlan); err == nil {
+		t.Fatal("missing explicit healthcheck must fail preflight")
+	}
+	runtime.AcceptNoHealthchecks = true
 	if err := runtime.Validate(deploymentPlan); err != nil {
-		t.Fatalf("Compose without explicit healthcheck must pass preflight: %v", err)
+		t.Fatalf("explicit healthcheck override must pass preflight: %v", err)
 	}
 	if _, _, err := managedRoutes(project, delegate.DockerRunner{}, projects, []string{"backend"}); err == nil {
 		t.Fatal("modified unpublished service must not be deployed without an explicit route")
 	}
 }
+

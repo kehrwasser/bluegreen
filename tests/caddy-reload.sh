@@ -10,13 +10,15 @@ pids=()
 cleanup() {
   local result=$?
   touch "$work/stop"
-  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; wait "$pid" || true; done
   if [[ "$result" != 0 ]]; then docker logs "$name-proxy" > "$work/caddy.log" 2>&1 || true; fi
-  docker rm -f "$name-proxy" "$name-blue" "$name-green" >/dev/null 2>&1 || true
+  docker rm -fv "$name-proxy" "$name-blue" "$name-green" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
   echo "Logs retained: $work"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 config() {
   printf '{"admin":{"listen":"127.0.0.1:2019"},"apps":{"http":{"servers":{"delegate":{"listen":[":8080"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"%s:80"}],"stream_close_delay":"5m"}]}]}}}}}' "$1"
 }
@@ -102,3 +104,4 @@ if [[ "$reload_result" != 0 || "$control_result" != 0 ]]; then
   exit 1
 fi
 echo "PASS: no observed HTTP errors"
+

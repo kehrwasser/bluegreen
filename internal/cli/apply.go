@@ -21,28 +21,37 @@ import (
 )
 
 func newApplyCommand() *cobra.Command {
-	var oldPath, newPath string
+	var paths composePaths
+	var services []string
 	var routeSpecs []string
 	var timeout time.Duration
-	var confirmed, verbose, plain, resume, rollback bool
+	var confirmed, verbose, plain, resume, rollback, acceptNoHealthchecks bool
 	command := &cobra.Command{
 		Use:   "apply",
 		Short: "Execute a blue/green deployment using existing delegates",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if !confirmed {
-				return fmt.Errorf("--yes is required to execute a deployment")
+			if err := paths.validate(); err != nil {
+				return err
 			}
-			projects, err := compose.LoadDeploymentProjects(command.Context(), oldPath, newPath)
+			projects, err := compose.LoadDeploymentProjects(command.Context(), paths.current, paths.target)
 			if err != nil {
 				return err
 			}
+			target, skipped, err := plan.SelectTarget(projects.Current, projects.Target, services)
+			if err != nil {
+				return err
+			}
+			projects.Target = target
 			deploymentPlan, err := plan.Generate(projects.Current, projects.Target)
 			if err != nil {
 				return err
 			}
 			if resume && rollback {
 				return fmt.Errorf("--resume and --rollback are mutually exclusive")
+			}
+			if len(deploymentPlan.Actions) == 0 && (resume || rollback) {
+				return fmt.Errorf("no selected changes for recovery")
 			}
 			if len(deploymentPlan.Actions) == 0 {
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
@@ -71,7 +80,7 @@ func newApplyCommand() *cobra.Command {
 			runtime := deployment.DockerRuntime{
 				Runner: runner, Routes: routes,
 
-				Timeout: timeout,
+				Timeout: timeout, AcceptNoHealthchecks: acceptNoHealthchecks, Warnings: command.ErrOrStderr(),
 			}
 			reversePlan, err := plan.Generate(projects.Target, projects.Current)
 			if err != nil {
@@ -98,15 +107,18 @@ func newApplyCommand() *cobra.Command {
 			if rollback {
 				mode = "rollback"
 			}
-			if err := session.Run(command.Context(), deploymentPlan, reversePlan, logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain), fingerprint, mode); err != nil {
+			progress := logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain)
+			progress.Configure(projects.Current, projects.Target, skipped, runner, verbose)
+			if err := session.Run(command.Context(), deploymentPlan, reversePlan, progress, fingerprint, mode); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(command.OutOrStdout(), "Deployment completed")
-			return err
+			progress.Complete()
+			return nil
 		},
 	}
-	command.Flags().StringVar(&oldPath, "old", "", "Current Compose file")
-	command.Flags().StringVar(&newPath, "new", "", "Target Compose file")
+	paths.bind(command)
+	command.Flags().StringSliceVar(&services, "service", nil, "Deploy only these services (repeatable)")
+	command.Flags().BoolVar(&acceptNoHealthchecks, "accept-no-healthchecks", false, "Allow services without an explicit enabled healthcheck")
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")
 
 	command.Flags().DurationVar(&timeout, "timeout", 2*time.Minute, "Timeout per action")
@@ -115,9 +127,7 @@ func newApplyCommand() *cobra.Command {
 	command.Flags().BoolVar(&resume, "resume", false, "Resume an unfinished deployment")
 	command.Flags().BoolVar(&rollback, "rollback", false, "Restore original definitions without completing failed rollout")
 	command.Flags().BoolVar(&confirmed, "yes", false, "Confirm deployment")
-	for _, flag := range []string{"old", "new"} {
-		_ = command.MarkFlagRequired(flag)
-	}
+	_ = command.Flags().MarkHidden("yes")
 	return command
 }
 
@@ -215,7 +225,7 @@ func newDelegateCommand() *cobra.Command {
 	up.Flags().StringVar(&projectName, "project", "", "Running Compose project (default: current directory)")
 	up.Flags().IntVar(&portOffset, "port-offset", 10000, "Add this offset to each published port")
 	up.Flags().BoolVar(&jsonOutput, "json", false, "Output managed endpoints as JSON")
-	parent.AddCommand(up)
+	parent.AddCommand(up, newDelegateListCommand(), newDelegateDownCommand())
 	return parent
 }
 
@@ -273,3 +283,4 @@ func managedRoutes(project delegate.ProjectDelegate, runner delegate.QueryRunner
 	}
 	return routes, specs, nil
 }
+

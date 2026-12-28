@@ -50,10 +50,33 @@ check_response http://127.0.0.1:28080 frontend-old
 check_response http://127.0.0.1:28081 backend-old
 check_response http://127.0.0.1:38080 frontend-old
 check_response http://127.0.0.1:38081 backend-old
-./bluegreen apply --old compose.old.yml --new compose.new.yml --yes --plain
+./bluegreen delegate list --project "$project" | grep 'frontend:80'
+if ./bluegreen apply --current compose.old.yml --target compose.new.yml --plain; then
+  echo "Expected missing healthchecks to reject deployment" >&2
+  exit 1
+fi
+check_response http://127.0.0.1:38080 frontend-old
+./bluegreen apply --current compose.old.yml --target compose.new.yml --service frontend --accept-no-healthchecks --plain
+check_response http://127.0.0.1:38080 frontend-new
+check_response http://127.0.0.1:38081 backend-old
+# Restore only the selected service, then exercise the complete deployment.
+./bluegreen apply --current compose.old.yml --target compose.new.yml --service frontend --accept-no-healthchecks --rollback --plain
+check_response http://127.0.0.1:38080 frontend-old
+./bluegreen apply --current compose.old.yml --target compose.new.yml --accept-no-healthchecks --plain
 check_response http://127.0.0.1:38080 frontend-new
 check_response http://127.0.0.1:38081 backend-new
 [[ "$(docker ps --filter "label=io.bluegreen.project=$project" --format '{{.Names}}')" == "$delegate" ]]
 [[ -z "$(docker ps -a --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=frontend-green" --format '{{.ID}}')" ]]
 [[ -z "$(docker ps -a --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=backend-green" --format '{{.ID}}')" ]]
 echo "PASS: one automatically discovered delegate, two services, no explicit healthchecks"
+
+
+./bluegreen delegate list --project "$project" --json | grep 'frontend:80'
+if ./bluegreen delegate down --project "$project"; then
+  echo "Expected delegate down to require confirmation" >&2
+  exit 1
+fi
+./bluegreen delegate down --project "$project" --confirm-proxy-redirected
+check_response http://127.0.0.1:28080 frontend-new
+check_response http://127.0.0.1:28081 backend-new
+[[ -z "$(docker ps -a --filter "label=io.bluegreen.project=$project" --format '{{.ID}}')" ]]

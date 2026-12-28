@@ -26,7 +26,7 @@ func TestProgressShowsConfirmedTrafficAndReadiness(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !strings.Contains(output.String(), "api-green  Ready (Compose --wait)  [TRAFFIC]") || !strings.Contains(output.String(), "http://127.0.0.1:8081") {
+	if !strings.Contains(output.String(), "api-green:80  Ready (Compose --wait)  [TRAFFIC]") || !strings.Contains(output.String(), "http://127.0.0.1:8081") {
 		t.Fatal(output.String())
 	}
 	if strings.Contains(output.String(), "\x1b[") {
@@ -44,3 +44,4 @@ func TestFailedSwitchDoesNotClaimTraffic(t *testing.T) {
 		t.Fatal(output.String())
 	}
 }
+

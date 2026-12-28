@@ -9,6 +9,7 @@ import (
 
  "github.com/kehrwasser/bluegreen/internal/compose"
  "github.com/kehrwasser/bluegreen/internal/diff"
+ "github.com/kehrwasser/bluegreen/internal/plan"
  "github.com/spf13/cobra"
 )
 
@@ -27,33 +28,33 @@ func Run(ctx context.Context, arguments []string, output, errorOutput io.Writer)
 }
 
 func newPlanCommand() *cobra.Command {
- var currentComposePath, targetComposePath string
+ var paths composePaths
+ var services []string
  var jsonOutput bool
  planCommand := &cobra.Command{
   Use: "plan",
   Short: "Compare current and target Compose service definitions",
   Args: cobra.NoArgs,
   RunE: func(command *cobra.Command, _ []string) error {
-   return executePlanCommand(command.Context(), command.OutOrStdout(), currentComposePath, targetComposePath, jsonOutput)
+   if err := paths.validate(); err != nil { return err }; return executePlanCommand(command.Context(), command.OutOrStdout(), paths.current, paths.target, jsonOutput, services)
   },
  }
- planCommand.Flags().StringVar(&currentComposePath, "old", "", "Path to the current Compose file")
- planCommand.Flags().StringVar(&targetComposePath, "new", "", "Path to the target Compose file")
+ paths.bind(planCommand)
+ planCommand.Flags().StringSliceVar(&services, "service", nil, "Plan only these services (repeatable)")
  planCommand.Flags().BoolVar(&jsonOutput, "json", false, "Output structured JSON")
- _ = planCommand.MarkFlagRequired("old")
- _ = planCommand.MarkFlagRequired("new")
  return planCommand
 }
 
-func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string, jsonOutput bool) error {
+func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string, jsonOutput bool, services []string) error {
  if currentComposePath == "" || targetComposePath == "" {
   return fmt.Errorf("--old and --new must be non-empty paths")
  }
  deploymentProjects, err := compose.LoadDeploymentProjects(ctx, currentComposePath, targetComposePath)
  if err != nil { return err }
- result := diff.Compare(deploymentProjects.Current, deploymentProjects.Target)
- if jsonOutput { return json.NewEncoder(output).Encode(result) }
- return printDiff(output, result)
+ target, skipped, err := plan.SelectTarget(deploymentProjects.Current, deploymentProjects.Target, services)
+ if err != nil { return err }; result := diff.Compare(deploymentProjects.Current, target)
+ if jsonOutput { return json.NewEncoder(output).Encode(struct { diff.Result; Skipped []string `json:"skipped,omitempty"` }{result, skipped}) }
+ if len(skipped)>0 { fmt.Fprintf(output,"Skipped changes: %v\n",skipped) }; return printDiff(output, result)
 }
 
 func printServiceChanges(output io.Writer, serviceChanges diff.Changes) error {
@@ -81,3 +82,4 @@ func printDiff(output io.Writer, result diff.Result) error {
  _, err := fmt.Fprintln(output, "\nDefinition comparison only. External file contents, running state and mutable image tags are not verified.")
  return err
 }
+

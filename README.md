@@ -7,8 +7,8 @@ Go CLI for planning blue/green deployments of Docker Compose services.
 Requires Go 1.24+. No Docker daemon or Docker CLI is required.
 
 ```bash
-go run ./cmd/bluegreen plan --old compose.old.yml --new compose.new.yml
-go run ./cmd/bluegreen plan --old compose.old.yml --new compose.new.yml --json
+go run ./cmd/bluegreen plan --current compose.old.yml --target compose.new.yml
+go run ./cmd/bluegreen plan --current compose.old.yml --target compose.new.yml --json
 go test ./...
 ```
 
@@ -81,7 +81,7 @@ Start the existing application first. From the Compose project directory:
 docker compose -f compose.old.yml up -d
 bluegreen delegate up
 # Point your existing reverse proxy at the reported delegate endpoint(s).
-bluegreen apply --old compose.old.yml --new compose.new.yml --yes
+bluegreen apply --current compose.old.yml --target compose.new.yml
 ```
 
 One persistent Caddy container (`bluegreen-<project>-delegate`) discovers the
@@ -107,18 +107,17 @@ network and static published ports; automatic apply rejects changed port
 or network definitions and modified services without a suitable delegate.
 Use Compose files whose project name matches the running project.
 
-A Compose healthcheck is optional. Docker Compose `up --wait` uses the
-container healthcheck when available (including image-defined checks);
-otherwise it only waits for running state. Bluegreen cannot infer
-application readiness without a healthcheck. For production, configure
-meaningful native readiness checks and graceful shutdown. Bluegreen does
-not add probes or implement connection draining.
+An enabled, explicit Compose healthcheck is required for every service version
+that will be started. Use `--accept-no-healthchecks` to opt in to deployments
+without one; Compose may then only verify that the container is running.
+The option never bypasses a failing healthcheck. The same rule applies to
+resume and rollback; unchanged and excluded services are not checked.
 
 The explicit single-service delegate syntax remains available:
 
 ```bash
 bluegreen delegate up --name frontend-proxy --network app_default --host-port 8081 --service frontend --port 80
-bluegreen apply --old compose.old.yml --new compose.new.yml --route frontend=frontend-proxy,app_default,8081,80 --yes
+bluegreen apply --current compose.old.yml --target compose.new.yml --route frontend=frontend-proxy,app_default,8081,80
 ```
 
 Repeat explicit --route for each modified service, using distinct manual
@@ -152,3 +151,34 @@ Reproduce with `bash tests/caddy-reload.sh` (optionally `SWITCHES=10` for a shor
 ## Phase 7: recovery (implementation pending verification)
 
 Repeat the original apply command with identical Compose definitions and routes plus `--resume` to continue from the first unconfirmed action. Use `--rollback` to restore the original definitions; an interrupted rollout restores the active service and reverses completed services without requiring the failed target to become healthy. Without a checkpoint, rollback assumes the target is currently deployed. Checkpoints store only a fingerprint and progress, not resolved secrets. Locks are local to the OS user and project name, not distributed across hosts or users. Do not modify the Docker context, environment, Compose files or delegates during recovery. An interrupted native command can have uncertain effects; Compose up uses native configuration reconciliation rather than forced recreation. Replay safety and external Docker operations require integration verification. Phase 7 is not accepted until these paths are verified.
+
+
+## Selective rollout and delegate management
+
+```sh
+bluegreen plan --current compose.old.yml --target compose.new.yml --service frontend
+bluegreen apply --current compose.old.yml --target compose.new.yml --service frontend --plain
+bluegreen delegate list --project bluegreen
+bluegreen delegate list --json
+# Redirect your external reverse proxy directly to the original services first:
+bluegreen delegate down --project bluegreen --confirm-proxy-redirected
+```
+
+Repeat `--service` to select several services. Other services retain their
+current definitions; use the same selection and Compose files for resume or
+rollback. Shared resource and selected dependency changes are rejected.
+Application-level compatibility across versions is the operator's responsibility.
+The previous `--old`, `--new` and `--yes` flags remain compatibility aliases;
+`--yes` is no longer required.
+
+The delegate list reads live Caddy routing, not the initial route labels.
+Stopped or unreachable delegates report unknown routing. Removal targets only
+the labeled managed delegate, and refuses while a deployment checkpoint exists.
+Older manually named, unlabeled delegates cannot be safely discovered or removed
+automatically; migrate by redirecting traffic away, removing the old container
+manually, then installing a project-managed delegate.
+
+Apply defaults to animated progress in a terminal; `--plain` prints chronological
+snapshots and `--verbose` adds native command diagnostics. Colors are disabled
+for redirected output or when NO_COLOR is set. Initial state is observed through
+Docker and Caddy; subsequent readiness means the native Compose wait succeeded.

@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -25,6 +26,8 @@ type DockerRuntime struct {
 	Routes map[string]ServiceRoute
 
 	Timeout time.Duration
+	AcceptNoHealthchecks bool
+	Warnings io.Writer
 }
 
 func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
@@ -34,6 +37,7 @@ func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
 	if runtime.Runner == nil || runtime.Timeout < time.Second {
 		return fmt.Errorf("Docker runner and positive timeout are required")
 	}
+	warned := map[string]bool{}
 	for _, action := range deploymentPlan.Actions {
 		route, exists := runtime.Routes[action.Service]
 		if !exists || route.Delegate == nil || route.Port < 1 || route.Port > 65535 {
@@ -44,8 +48,18 @@ func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
 			if action.Project == nil {
 				return fmt.Errorf("missing Compose state for %q", action.Instance)
 			}
-			if _, exists := action.Project.Services[action.Instance]; !exists {
+			service, exists := action.Project.Services[action.Instance]
+			if !exists {
 				return fmt.Errorf("missing Compose service %q", action.Instance)
+			}
+			if !HasHealthcheck(service) {
+				if !runtime.AcceptNoHealthchecks {
+					return fmt.Errorf("service %q has no explicit enabled healthcheck; define one or use --accept-no-healthchecks", action.Service)
+				}
+				if !warned[action.Service] && runtime.Warnings != nil {
+					fmt.Fprintf(runtime.Warnings, "Warning: %s has no explicit enabled healthcheck; Compose readiness may only mean running.\n", action.Service)
+					warned[action.Service] = true
+				}
 			}
 			if _, err := action.Project.MarshalYAML(); err != nil {
 				return fmt.Errorf("invalid Compose state: %w", err)
@@ -109,4 +123,10 @@ func (runtime DockerRuntime) compose(ctx context.Context, project *types.Project
 		return fmt.Errorf("compose %s interrupted (%w): %v", args[0], ctx.Err(), err)
 	}
 	return err
+}
+
+
+func HasHealthcheck(service types.ServiceConfig) bool {
+	check := service.HealthCheck
+	return check != nil && !check.Disable && len(check.Test) > 0 && check.Test[0] != "NONE"
 }
