@@ -8,9 +8,9 @@ import (
 
 func TestExplicitHealthcheckPolicy(t *testing.T) {
 	for _, test := range []struct {
-		name string
+		name  string
 		check *types.HealthCheckConfig
-		want bool
+		want  bool
 	}{
 		{"missing", nil, false},
 		{"empty", &types.HealthCheckConfig{}, false},
@@ -20,7 +20,9 @@ func TestExplicitHealthcheckPolicy(t *testing.T) {
 		{"enabled failing", &types.HealthCheckConfig{Test: []string{"CMD", "false"}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := HasHealthcheck(types.ServiceConfig{HealthCheck: test.check}); got != test.want {
+			service := types.ServiceConfig{}
+			service.HealthCheck = test.check
+			if got := HasHealthcheck(service); got != test.want {
 				t.Fatalf("HasHealthcheck = %v, want %v", got, test.want)
 			}
 		})

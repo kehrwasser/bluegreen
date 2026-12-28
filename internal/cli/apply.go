@@ -184,9 +184,13 @@ func newDelegateCommand() *cobra.Command {
 					return err
 				}
 				configDirectory, err := os.UserConfigDir()
-				if err != nil { return err }
+				if err != nil {
+					return err
+				}
 				session, err := recovery.Open(filepath.Join(configDirectory, "bluegreen", "deployments"), project.Project)
-				if err != nil { return err }
+				if err != nil {
+					return err
+				}
 				defer session.Close()
 				if err := project.Start(command.Context(), runner); err != nil {
 					return err
@@ -288,4 +292,3 @@ func managedRoutes(project delegate.ProjectDelegate, runner delegate.QueryRunner
 	}
 	return routes, specs, nil
 }
-

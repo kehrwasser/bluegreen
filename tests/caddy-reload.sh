@@ -7,13 +7,23 @@ port="${PORT:-18083}"
 name="caddytest$(date +%s)$$"
 work="$(mktemp -d)"
 pids=()
+owner="io.bluegreen.test=$name"
+echo "Test resources: $name"
 cleanup() {
   local result=$?
   touch "$work/stop"
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; wait "$pid" || true; done
   if [[ "$result" != 0 ]]; then docker logs "$name-proxy" > "$work/caddy.log" 2>&1 || true; fi
-  docker rm -fv "$name-proxy" "$name-blue" "$name-green" >/dev/null 2>&1 || true
-  docker network rm "$name" >/dev/null 2>&1 || true
+  local containers networks
+  containers="$(docker ps -aq --filter "label=$owner")" || true
+  if [[ -n "$containers" ]]; then
+    # Docker IDs are whitespace-delimited; only test-owned objects are selected.
+    docker rm -fv $containers >/dev/null 2>&1 || true
+  fi
+  networks="$(docker network ls -q --filter "label=$owner")" || true
+  if [[ -n "$networks" ]]; then
+    docker network rm $networks >/dev/null 2>&1 || true
+  fi
   echo "Logs retained: $work"
 }
 trap cleanup EXIT
@@ -22,11 +32,11 @@ trap 'exit 143' TERM
 config() {
   printf '{"admin":{"listen":"127.0.0.1:2019"},"apps":{"http":{"servers":{"delegate":{"listen":[":8080"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"%s:80"}],"stream_close_delay":"5m"}]}]}}}}}' "$1"
 }
-docker network create "$name" >/dev/null
+docker network create --label "$owner" "$name" >/dev/null
 for color in blue green; do
-  docker run -d --name "$name-$color" --network "$name" --network-alias "$color" nginx:alpine /bin/sh -c "echo $color > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'" >/dev/null
+  docker run -d --label "$owner" --name "$name-$color" --network "$name" --network-alias "$color" nginx:alpine /bin/sh -c "echo $color > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'" >/dev/null
 done
-docker run -d --name "$name-proxy" --network "$name" -p "127.0.0.1:$port:8080" --entrypoint /bin/sh caddy:2.10.2-alpine -c 'printf "%s" "$1" > /config/bluegreen.json && exec caddy run --config /config/bluegreen.json' caddy "$(config blue)" >/dev/null
+docker run -d --label "$owner" --name "$name-proxy" --network "$name" -p "127.0.0.1:$port:8080" --entrypoint /bin/sh caddy:2.10.2-alpine -c 'printf "%s" "$1" > /config/bluegreen.json && exec caddy run --config /config/bluegreen.json' caddy "$(config blue)" >/dev/null
 for color in blue green; do
   for attempt in $(seq 1 30); do
     if [[ "$(docker exec "$name-$color" wget -qO- http://127.0.0.1/ 2>/dev/null || true)" == "$color" ]]; then break; fi

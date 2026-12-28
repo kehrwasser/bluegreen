@@ -115,7 +115,6 @@ func TestProjectSwitchUsesLiveCaddyConfig(t *testing.T) {
 	}
 }
 
-
 func TestLiveUpstreamsReadActualGreenRoute(t *testing.T) {
 	project := ProjectDelegate{Routes: []ProjectRoute{
 		{"frontend", "app_default", 8080, 80, 18080},

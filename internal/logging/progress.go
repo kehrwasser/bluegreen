@@ -4,13 +4,13 @@ package logging
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"net"
+	"sort"
 	"strconv"
 
+	"fmt"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/kehrwasser/bluegreen/internal/delegate"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -21,34 +21,34 @@ import (
 )
 
 type serviceState struct {
-	name      string
-	original  string
-	green     string
-	traffic   string
-	delegate  string
-	endpoints [][]string
+	name          string
+	original      string
+	green         string
+	traffic       string
+	delegate      string
+	endpoints     [][]string
 	originalImage string
-	greenImage string
-	targetImage string
-	live map[string]string
+	greenImage    string
+	targetImage   string
+	live          map[string]string
 }
 
 type Progress struct {
 	deployment.Runtime
-	output      io.Writer
-	color       bool
-	interactive bool
-	services    []*serviceState
-	lines       int
-	started     time.Time
+	output          io.Writer
+	color           bool
+	interactive     bool
+	services        []*serviceState
+	lines           int
+	started         time.Time
 	current, target *types.Project
-	skipped []string
-	runner delegate.QueryRunner
-	verbose bool
-	step, total int
-	phase string
-	initialized bool
-	completed map[string]bool
+	skipped         []string
+	runner          delegate.QueryRunner
+	verbose         bool
+	step, total     int
+	phase           string
+	initialized     bool
+	completed       map[string]bool
 }
 
 func New(runtime deployment.Runtime, output io.Writer, order, routes []string, verbose bool) *Progress {
@@ -90,7 +90,9 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 	}
 	switch action.Kind {
 	case plan.Expand:
-		if action.Project != nil { state.greenImage = action.Project.Services[action.Instance].Image }
+		if action.Project != nil {
+			state.greenImage = action.Project.Services[action.Instance].Image
+		}
 		*status = "Starting / waiting for readiness"
 	case plan.Consolidate:
 		*status = "Graceful stop / recreate / wait"
@@ -136,7 +138,9 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 				*status = "Ready (Compose --wait)"
 				if action.Project != nil {
 					service := action.Project.Services[action.Instance]
-					if action.Kind == plan.Consolidate { state.originalImage = service.Image }
+					if action.Kind == plan.Consolidate {
+						state.originalImage = service.Image
+					}
 					if deployment.HasHealthcheck(service) {
 						*status = "Healthy (last check)"
 					}
@@ -144,13 +148,17 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 			case plan.SwitchTraffic:
 				state.traffic = action.Instance
 				state.live = nil
-				
+
 			case plan.RemoveGreen:
 				state.green = ""
 				state.greenImage = ""
-				if progress.completed != nil { progress.completed[state.name] = true }
+				if progress.completed != nil {
+					progress.completed[state.name] = true
+				}
 			}
-			if progress.runner != nil { progress.observeRoutes(ctx, state) }
+			if progress.runner != nil {
+				progress.observeRoutes(ctx, state)
+			}
 			if progress.interactive {
 				progress.phase = Colored(progress.color, "32", "✓") + " " + progress.phase + " (" + time.Since(started).Round(time.Millisecond).String() + ")"
 				progress.render("", "")
@@ -170,7 +178,9 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 
 func (progress *Progress) render(spinner, active string) {
 	var lines []string
-	if progress.interactive && progress.phase != "" { lines = append(lines, fmt.Sprintf("[%d/%d] %s", progress.step, progress.total, progress.phase)) }
+	if progress.interactive && progress.phase != "" {
+		lines = append(lines, fmt.Sprintf("[%d/%d] %s", progress.step, progress.total, progress.phase))
+	}
 	for _, state := range progress.services {
 		prefix := ""
 		if state.name == active {
@@ -178,7 +188,9 @@ func (progress *Progress) render(spinner, active string) {
 		}
 		if len(state.endpoints) == 0 {
 			lines = append(lines, prefix+progress.instance(state.name, state.original, state.traffic, "34")+imageLabel(state.originalImage))
-			if state.green != "" { lines = append(lines, "  "+progress.instance(state.name+"-green", state.green, state.traffic, "32")+imageLabel(state.greenImage)) }
+			if state.green != "" {
+				lines = append(lines, "  "+progress.instance(state.name+"-green", state.green, state.traffic, "32")+imageLabel(state.greenImage))
+			}
 			lines = append(lines, "  Traffic: "+state.traffic)
 			continue
 		}
@@ -187,17 +199,25 @@ func (progress *Progress) render(spinner, active string) {
 			dial := state.live[endpoint[2]]
 			if dial == "" {
 				dial = state.traffic
-				if !strings.HasPrefix(dial, "Unknown") { dial += ":" + endpoint[3] }
+				if !strings.HasPrefix(dial, "Unknown") {
+					dial += ":" + endpoint[3]
+				}
 			}
 			lines = append(lines, fmt.Sprintf("  Caddy http://127.0.0.1:%s → %s", endpoint[2], dial))
-			if progress.verbose { lines = append(lines, "  Network: "+endpoint[1]) }
-			for index, instance := range []struct { name, status, image, color string }{
+			if progress.verbose {
+				lines = append(lines, "  Network: "+endpoint[1])
+			}
+			for index, instance := range []struct{ name, status, image, color string }{
 				{state.name, state.original, state.originalImage, "34"},
-				{state.name+"-green", state.green, state.greenImage, "32"},
+				{state.name + "-green", state.green, state.greenImage, "32"},
 			} {
-				if instance.status == "" { continue }
+				if instance.status == "" {
+					continue
+				}
 				branch := "└──"
-				if index == 0 && state.green != "" { branch = "├──" }
+				if index == 0 && state.green != "" {
+					branch = "├──"
+				}
 				arrow := Colored(progress.color, "90", branch+"  ")
 				label := ""
 				if dial == instance.name+":"+endpoint[3] {
@@ -265,9 +285,10 @@ func (progress *Progress) event(action plan.Action, status, color string, durati
 		fmt.Fprintf(progress.output, " (%s)", duration.Round(time.Millisecond))
 	}
 	fmt.Fprintln(progress.output)
-	if status == "START" { fmt.Fprintf(progress.output, "[%d/%d] %s\n", progress.step, progress.total, phaseDescription(action)) }
+	if status == "START" {
+		fmt.Fprintf(progress.output, "[%d/%d] %s\n", progress.step, progress.total, phaseDescription(action))
+	}
 }
-
 
 func (progress *Progress) Configure(current, target *types.Project, skipped []string, runner delegate.QueryRunner, verbose bool) {
 	progress.current, progress.target = current, target
@@ -291,18 +312,32 @@ func (progress *Progress) initialize(ctx context.Context) {
 		fmt.Fprintf(progress.output, "%s: %s → %s (requested definitions)\n", state.name, progress.current.Services[state.name].Image, state.targetImage)
 		state.originalImage, state.original = progress.observeInstance(ctx, state.name)
 		state.greenImage, state.green = progress.observeInstance(ctx, state.name+"-green")
-		if state.green == "Absent" { state.green = "" }
+		if state.green == "Absent" {
+			state.green = ""
+		}
 		progress.observeRoutes(ctx, state)
 	}
 	names := make([]string, 0, len(progress.current.Services))
-	for name := range progress.current.Services { names = append(names, name) }
+	for name := range progress.current.Services {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	for _, name := range names {
 		selected := false
-		for _, state := range progress.services { if state.name == name { selected = true } }
-		if selected { continue }
+		for _, state := range progress.services {
+			if state.name == name {
+				selected = true
+			}
+		}
+		if selected {
+			continue
+		}
 		status := "unchanged"
-		for _, skipped := range progress.skipped { if name == skipped { status = "skipped" } }
+		for _, skipped := range progress.skipped {
+			if name == skipped {
+				status = "skipped"
+			}
+		}
 		fmt.Fprintf(progress.output, "%s: %s (%s)\n", name, progress.current.Services[name].Image, status)
 	}
 	fmt.Fprintln(progress.output, "Initial state (observed)")
@@ -310,52 +345,82 @@ func (progress *Progress) initialize(ctx context.Context) {
 }
 
 func (progress *Progress) observeInstance(ctx context.Context, instance string) (string, string) {
-	if progress.runner == nil { return "", "Unknown" }
+	if progress.runner == nil {
+		return "", "Unknown"
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ids, err := progress.runner.Query(ctx, "ps", "-a", "--filter", "label=com.docker.compose.project="+progress.current.Name,
 		"--filter", "label=com.docker.compose.service="+instance, "--format", "{{.ID}}")
-	if err != nil { return "", "Unknown (Docker query failed)" }
+	if err != nil {
+		return "", "Unknown (Docker query failed)"
+	}
 	containers := strings.Fields(string(ids))
-	if len(containers) == 0 { return "", "Absent" }
-	if len(containers) != 1 { return "", "Unknown (multiple containers)" }
+	if len(containers) == 0 {
+		return "", "Absent"
+	}
+	if len(containers) != 1 {
+		return "", "Unknown (multiple containers)"
+	}
 	data, err := progress.runner.Query(ctx, "inspect", "--format", `{"Image":{{json .Config.Image}},"Status":{{json .State.Status}},"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}}`, containers[0])
-	if err != nil { return "", "Unknown (inspect failed)" }
-	var observation struct { Image, Status, Health string }
-	if json.Unmarshal(data, &observation) != nil { return "", "Unknown (invalid inspect response)" }
+	if err != nil {
+		return "", "Unknown (inspect failed)"
+	}
+	var observation struct{ Image, Status, Health string }
+	if json.Unmarshal(data, &observation) != nil {
+		return "", "Unknown (invalid inspect response)"
+	}
 	status := observation.Status
-	if observation.Health != "" { status += " / " + observation.Health }
+	if observation.Health != "" {
+		status += " / " + observation.Health
+	}
 	return observation.Image, status
 }
 
 func (progress *Progress) observeRoutes(ctx context.Context, state *serviceState) {
 	state.traffic = "Unknown (live routing unavailable)"
 	state.live = map[string]string{}
-	if progress.runner == nil { return }
+	if progress.runner == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	live, err := delegate.LiveUpstreams(ctx, progress.runner, state.delegate)
-	if err != nil { return }
+	if err != nil {
+		return
+	}
 	var instance string
 	for _, endpoint := range state.endpoints {
 		dial := live[":"+endpoint[2]]
 		// Legacy single-route delegates listen on port 8080 inside the container.
 		if dial == "" && len(live) == 1 {
 			bindings, err := progress.runner.Query(ctx, "port", state.delegate, "8080/tcp")
-			if err == nil && strings.Contains(string(bindings), "127.0.0.1:"+endpoint[2]+"\n") { dial = live[":8080"] }
+			if err == nil && strings.Contains(string(bindings), "127.0.0.1:"+endpoint[2]+"\n") {
+				dial = live[":8080"]
+			}
 		}
-		if dial == "" { return }
+		if dial == "" {
+			return
+		}
 		state.live[endpoint[2]] = dial
 		host, port, err := net.SplitHostPort(dial)
-		if err != nil || port != endpoint[3] || (host != state.name && host != state.name+"-green") { return }
-		if instance != "" && instance != host { return }
+		if err != nil || port != endpoint[3] || (host != state.name && host != state.name+"-green") {
+			return
+		}
+		if instance != "" && instance != host {
+			return
+		}
 		instance = host
 	}
-	if instance != "" { state.traffic = instance }
+	if instance != "" {
+		state.traffic = instance
+	}
 }
 
 func imageLabel(image string) string {
-	if image == "" { return "" }
+	if image == "" {
+		return ""
+	}
 	return "  " + image
 }
 
@@ -364,7 +429,9 @@ func phaseDescription(action plan.Action) string {
 	case plan.Expand:
 		return "Expansion — start a temporary container with the desired version; before switching traffic."
 	case plan.SwitchTraffic:
-		if action.Instance != action.Service { return "Switch traffic — route new requests to the ready green container." }
+		if action.Instance != action.Service {
+			return "Switch traffic — route new requests to the ready green container."
+		}
 		return "Switch traffic back — route new requests to the original service name."
 	case plan.Consolidate:
 		return "Consolidation — recreate the original service with the desired version while green serves traffic."
@@ -377,14 +444,31 @@ func phaseDescription(action plan.Action) string {
 
 func (progress *Progress) Complete() {
 	fmt.Fprintf(progress.output, "Deployment completed in %s\n", time.Since(progress.started).Round(time.Millisecond))
-	if progress.current == nil { return }
+	if progress.current == nil {
+		return
+	}
 	names := make([]string, 0, len(progress.current.Services))
-	for name := range progress.current.Services { names = append(names, name) }
+	for name := range progress.current.Services {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	for _, name := range names {
 		status := "unchanged"
-		if progress.completed[name] { status = "completed"; for _, state := range progress.services { if state.name == name { fmt.Fprintf(progress.output, "  ✓ %s: %s\n", name, state.originalImage); break } }; continue }
-		for _, skipped := range progress.skipped { if name == skipped { status = "skipped" } }
+		if progress.completed[name] {
+			status = "completed"
+			for _, state := range progress.services {
+				if state.name == name {
+					fmt.Fprintf(progress.output, "  ✓ %s: %s\n", name, state.originalImage)
+					break
+				}
+			}
+			continue
+		}
+		for _, skipped := range progress.skipped {
+			if name == skipped {
+				status = "skipped"
+			}
+		}
 		fmt.Fprintf(progress.output, "  %s: %s\n", name, status)
 	}
 	fmt.Fprintf(progress.output, "Completed: %s service(s) in this run\n", strconv.Itoa(len(progress.completed)))
