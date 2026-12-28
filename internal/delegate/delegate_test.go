@@ -10,7 +10,7 @@ import (
 
 type recordedCall struct {
 	input string
-	args []string
+	args  []string
 }
 
 type recordingRunner struct {
