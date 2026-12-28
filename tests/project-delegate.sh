@@ -75,6 +75,36 @@ check_response http://127.0.0.1:38081 backend-new
 echo "PASS: one automatically discovered delegate, two services, no explicit healthchecks"
 
 
+# An enabled but failing healthcheck must not be bypassed by the opt-in.
+cat > compose.bad.yml <<EOF
+name: $project
+services:
+  frontend:
+    image: nginx:alpine
+    command: ["/bin/sh", "-c", "echo bad > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    ports: ["28080:80"]
+    healthcheck:
+      test: ["CMD", "false"]
+      interval: 1s
+      timeout: 1s
+      retries: 1
+  backend:
+    image: nginx:alpine
+    command: ["/bin/sh", "-c", "echo backend-new > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    ports: ["28081:80"]
+  internal:
+    image: nginx:alpine
+EOF
+if ./bluegreen apply --current compose.new.yml --target compose.bad.yml --service frontend --accept-no-healthchecks --plain; then
+  echo "Expected unhealthy green to be rejected" >&2
+  exit 1
+fi
+if ./bluegreen delegate down --project "$project" --confirm-proxy-redirected; then
+  echo "Expected delegate down to refuse unfinished deployment" >&2
+  exit 1
+fi
+check_response http://127.0.0.1:38080 frontend-new
+./bluegreen apply --current compose.new.yml --target compose.bad.yml --service frontend --rollback --accept-no-healthchecks --plain
 ./bluegreen delegate list --project "$project" --json | grep 'frontend:80'
 if ./bluegreen delegate down --project "$project"; then
   echo "Expected delegate down to require confirmation" >&2

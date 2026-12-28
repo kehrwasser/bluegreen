@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net"
 	"sort"
-	"strconv"
 
 	"fmt"
 	"github.com/compose-spec/compose-go/v2/types"
@@ -27,6 +26,7 @@ type serviceState struct {
 	traffic       string
 	delegate      string
 	endpoints     [][]string
+	initialImage  string
 	originalImage string
 	greenImage    string
 	targetImage   string
@@ -311,6 +311,7 @@ func (progress *Progress) initialize(ctx context.Context) {
 		state.targetImage = progress.target.Services[state.name].Image
 		fmt.Fprintf(progress.output, "%s: %s → %s (requested definitions)\n", state.name, progress.current.Services[state.name].Image, state.targetImage)
 		state.originalImage, state.original = progress.observeInstance(ctx, state.name)
+		state.initialImage = state.originalImage
 		state.greenImage, state.green = progress.observeInstance(ctx, state.name+"-green")
 		if state.green == "Absent" {
 			state.green = ""
@@ -427,7 +428,7 @@ func imageLabel(image string) string {
 func phaseDescription(action plan.Action) string {
 	switch action.Kind {
 	case plan.Expand:
-		return "Expansion — start a temporary container with the desired version; before switching traffic."
+		return "Expansion — start a temporary container with the desired version before switching traffic."
 	case plan.SwitchTraffic:
 		if action.Instance != action.Service {
 			return "Switch traffic — route new requests to the ready green container."
@@ -452,24 +453,48 @@ func (progress *Progress) Complete() {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	unchanged, skippedCount, notProcessed := 0, 0, 0
 	for _, name := range names {
-		status := "unchanged"
-		if progress.completed[name] {
-			status = "completed"
-			for _, state := range progress.services {
-				if state.name == name {
-					fmt.Fprintf(progress.output, "  ✓ %s: %s\n", name, state.originalImage)
-					break
+		var selected *serviceState
+		for _, state := range progress.services {
+			if state.name == name {
+				selected = state
+				break
+			}
+		}
+		if selected != nil {
+			if progress.completed[name] {
+				before := selected.initialImage
+				if before == "" {
+					before = "Unknown"
 				}
+				fmt.Fprintf(progress.output, "  %s %s  %s → %s\n", Colored(progress.color, "32", "✓"), name, before, selected.originalImage)
+			} else {
+				notProcessed++
+				fmt.Fprintf(progress.output, "  – %s (not processed in this run)\n", name)
 			}
 			continue
 		}
+		status := "unchanged"
 		for _, skipped := range progress.skipped {
 			if name == skipped {
 				status = "skipped"
+				break
 			}
 		}
-		fmt.Fprintf(progress.output, "  %s: %s\n", name, status)
+		if status == "skipped" {
+			skippedCount++
+		} else {
+			unchanged++
+		}
+		fmt.Fprintf(progress.output, "  – %s  %s (%s)\n", name, progress.current.Services[name].Image, status)
 	}
-	fmt.Fprintf(progress.output, "Completed: %s service(s) in this run\n", strconv.Itoa(len(progress.completed)))
+	for _, name := range progress.skipped {
+		if _, exists := progress.current.Services[name]; !exists {
+			skippedCount++
+			fmt.Fprintf(progress.output, "  – %s (skipped addition)\n", name)
+		}
+	}
+	fmt.Fprintf(progress.output, "Completed: %d | Unchanged: %d | Skipped: %d | Not processed: %d | Failed: 0\n",
+		len(progress.completed), unchanged, skippedCount, notProcessed)
 }

@@ -54,6 +54,9 @@ func newApplyCommand() *cobra.Command {
 				return fmt.Errorf("no selected changes for recovery")
 			}
 			if len(deploymentPlan.Actions) == 0 {
+				if len(skipped) > 0 {
+					fmt.Fprintf(command.OutOrStdout(), "Skipped changes: %v\n", skipped)
+				}
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
 			}

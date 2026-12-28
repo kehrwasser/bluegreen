@@ -4,20 +4,24 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 pid=""
+sentinel="bgcleanup-sentinel-$(date +%s)-$$"
 cleanup() {
   if [[ -n "$pid" ]]; then
     kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   fi
+  docker network rm "$sentinel" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
+docker network create "$sentinel" >/dev/null
 check_clean() {
   local name="$1" owner="io.bluegreen.test=$1"
   [[ -n "$name" ]]
   [[ -z "$(docker ps -aq --filter "label=$owner")" ]]
   [[ -z "$(docker network ls -q --filter "label=$owner")" ]]
-  echo "PASS: test-owned containers and network removed ($name)"
+  docker network inspect "$sentinel" >/dev/null
+  echo "PASS: test-owned containers and network removed ($name); unrelated network retained"
 }
 run_case() {
   local mode="$1" name="" result=0
