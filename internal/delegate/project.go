@@ -310,4 +310,3 @@ func (switcher ProjectSwitcher) updatedConfig(live []byte, instance string) ([]b
 	}
 	return json.Marshal(config)
 }
-

@@ -74,15 +74,15 @@ func (runner DockerRunner) Run(ctx context.Context, input []byte, args ...string
 }
 
 type Config struct {
-	Project string
+	Project       string
 	ContainerName string
-	Network string
-	HostPort int
+	Network       string
+	HostPort      int
 }
 
 type Route struct {
 	Service string
-	Port int
+	Port    int
 }
 
 type Delegate struct {
@@ -167,8 +167,8 @@ func routeConfig(route Route) ([]byte, error) {
 						"listen": []string{":8080"},
 						"routes": []any{map[string]any{
 							"handle": []any{map[string]any{
-								"handler": "reverse_proxy",
-								"upstreams": []any{map[string]any{"dial": upstream}},
+								"handler":            "reverse_proxy",
+								"upstreams":          []any{map[string]any{"dial": upstream}},
 								"stream_close_delay": "5m",
 							}},
 						}},
@@ -180,7 +180,7 @@ func routeConfig(route Route) ([]byte, error) {
 }
 
 type lockedWriter struct {
-	mu sync.Mutex
+	mu     sync.Mutex
 	writer io.Writer
 }
 
@@ -189,4 +189,3 @@ func (writer *lockedWriter) Write(data []byte) (int, error) {
 	defer writer.mu.Unlock()
 	return writer.writer.Write(data)
 }
-
