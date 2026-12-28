@@ -57,6 +57,15 @@ func newApplyCommand() *cobra.Command {
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
 			}
+			directory, err := os.UserConfigDir()
+			if err != nil {
+				return err
+			}
+			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), projects.Current.Name)
+			if err != nil {
+				return err
+			}
+			defer session.Close()
 			runner := delegate.DockerRunner{}
 			if verbose {
 				runner.Output = command.ErrOrStderr()
@@ -91,15 +100,6 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			directory, err := os.UserConfigDir()
-			if err != nil {
-				return err
-			}
-			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), projects.Current.Name)
-			if err != nil {
-				return err
-			}
-			defer session.Close()
 			mode := "apply"
 			if resume {
 				mode = "resume"
@@ -183,6 +183,11 @@ func newDelegateCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				configDirectory, err := os.UserConfigDir()
+				if err != nil { return err }
+				session, err := recovery.Open(filepath.Join(configDirectory, "bluegreen", "deployments"), project.Project)
+				if err != nil { return err }
+				defer session.Close()
 				if err := project.Start(command.Context(), runner); err != nil {
 					return err
 				}

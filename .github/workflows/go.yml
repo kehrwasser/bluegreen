@@ -12,9 +12,10 @@ jobs:
       - run: go mod tidy
       - run: git diff --exit-code -- go.mod go.sum
       - run: go mod verify
-      - run: gofmt -d internal/cli/{apply,apply_test,root,paths,delegate_manage}.go internal/delegate/{project,status}.go internal/deployment/docker.go internal/logging/{progress,progress_test}.go internal/plan/{selection,selection_test}.go internal/recovery/recovery.go
+      - run: gofmt -d internal/cli/{apply,apply_test,root,root_test,paths,delegate_manage}.go internal/delegate/{project,project_test,status}.go internal/deployment/{docker,healthcheck_test}.go internal/compose/{loader,loader_test}.go internal/logging/{progress,progress_test}.go internal/plan/{selection,selection_test}.go internal/recovery/recovery.go
       - run: go test -v ./...
       - run: go vet ./...
       - run: go build ./cmd/bluegreen
       - run: bash tests/project-delegate.sh
 
+      - run: bash tests/recovery.sh

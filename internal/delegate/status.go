@@ -9,11 +9,11 @@ import (
 
 // Status contains observed container and routing state, never a saved assumption.
 type Status struct {
-	ID string
-	Project string
+	ID            string
+	Project       string
 	ContainerName string
-	State string
-	Routes []RouteStatus
+	State         string
+	Routes        []RouteStatus
 }
 
 type RouteStatus struct {
@@ -34,8 +34,8 @@ func LiveUpstreams(ctx context.Context, runner QueryRunner, container string) (m
 					Listen []string
 					Routes []struct {
 						Handle []struct {
-							Handler string
-							Upstreams []struct { Dial string }
+							Handler   string
+							Upstreams []struct{ Dial string }
 						}
 					}
 				}
@@ -76,7 +76,7 @@ func List(ctx context.Context, runner QueryRunner, project string) ([]Status, er
 		if err != nil {
 			return nil, err
 		}
-		var meta struct { Project, Name, State, Routes string }
+		var meta struct{ Project, Name, State, Routes string }
 		if err := json.Unmarshal(data, &meta); err != nil {
 			return nil, err
 		}

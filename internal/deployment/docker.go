@@ -25,9 +25,9 @@ type DockerRuntime struct {
 	Runner delegate.Runner
 	Routes map[string]ServiceRoute
 
-	Timeout time.Duration
+	Timeout              time.Duration
 	AcceptNoHealthchecks bool
-	Warnings io.Writer
+	Warnings             io.Writer
 }
 
 func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
@@ -124,7 +124,6 @@ func (runtime DockerRuntime) compose(ctx context.Context, project *types.Project
 	}
 	return err
 }
-
 
 func HasHealthcheck(service types.ServiceConfig) bool {
 	check := service.HealthCheck

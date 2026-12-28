@@ -69,4 +69,3 @@ func TestManagedRoutesUseNormalizedComposePortsWithoutHealthcheck(t *testing.T) 
 		t.Fatal("modified unpublished service must not be deployed without an explicit route")
 	}
 }
-

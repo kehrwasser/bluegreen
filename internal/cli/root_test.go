@@ -21,7 +21,7 @@ func TestPlanReportsServiceChangesWithoutSecrets(t *testing.T) {
  currentComposePath := writeTestComposeFile(t, directory, "old.yml", "services:\n  web:\n    image: nginx:1\n  removed:\n    image: redis\n  stable:\n    image: redis\n")
  targetComposePath := writeTestComposeFile(t, directory, "new.yml", "services:\n  web:\n    image: nginx:2\n    environment:\n      SECRET: never-print\n  added:\n    image: redis\n  stable:\n    image: redis\n")
  var output, errorOutput bytes.Buffer
- err := Run(context.Background(), []string{"plan", "--old", currentComposePath, "--new", targetComposePath}, &output, &errorOutput)
+ err := Run(context.Background(), []string{"plan", "--current", currentComposePath, "--target", targetComposePath}, &output, &errorOutput)
  if err != nil { t.Fatal(err) }
  for _, expectedLine := range []string{"Added (1): [added]", "Removed (1): [removed]", "Modified (1): [web]", "Unchanged (1): [stable]"} {
   if !strings.Contains(output.String(), expectedLine) { t.Errorf("missing %q in %s", expectedLine, output.String()) }
@@ -31,10 +31,10 @@ func TestPlanReportsServiceChangesWithoutSecrets(t *testing.T) {
 
 func TestPlanRejectsInvalidArguments(t *testing.T) {
  for _, arguments := range [][]string{
-  {"plan", "--old", "old.yml"},
-  {"plan", "--old=", "--new=new.yml"},
-  {"plan", "--old=old.yml", "--new=new.yml", "extra"},
-  {"plan", "--old=old.yml", "--new=new.yml", "--unknown"},
+  {"plan", "--current", "old.yml"},
+  {"plan", "--current=", "--target=new.yml"},
+  {"plan", "--current=old.yml", "--target=new.yml", "extra"},
+  {"plan", "--current=old.yml", "--target=new.yml", "--unknown"},
  } {
   var output bytes.Buffer
   if err := Run(context.Background(), arguments, &output, &output); err == nil { t.Errorf("expected usage error for %v", arguments) }
@@ -45,7 +45,8 @@ func TestPlanPropagatesLoadError(t *testing.T) {
  directory := t.TempDir()
  currentComposePath := writeTestComposeFile(t, directory, "old.yml", "services:\n  web:\n    image: nginx\n")
  var output, errorOutput bytes.Buffer
- err := Run(context.Background(), []string{"plan", "--old", currentComposePath, "--new", filepath.Join(directory, "missing.yml")}, &output, &errorOutput)
- if err == nil || !strings.Contains(err.Error(), "new compose:") { t.Fatalf("expected target load error, got %v", err) }
+ err := Run(context.Background(), []string{"plan", "--current", currentComposePath, "--target", filepath.Join(directory, "missing.yml")}, &output, &errorOutput)
+ if err == nil || !strings.Contains(err.Error(), "target compose:") { t.Fatalf("expected target load error, got %v", err) }
  if output.Len() != 0 { t.Fatal("unexpected output after load failure") }
 }
+

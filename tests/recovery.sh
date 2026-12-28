@@ -43,7 +43,7 @@ expect_version() {
 apply() {
   local target="$1"
   shift
-  "$work/bluegreen" apply --old "$work/old.yml" --new "$work/$target.yml" --route "api=$proxy,${project}_default,18084,80" --timeout 2m --plain --yes "$@"
+  "$work/bluegreen" apply --current "$work/old.yml" --target "$work/$target.yml" --route "api=$proxy,${project}_default,18084,80" --timeout 2m --plain "$@"
 }
 no_green() {
   [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=api-green")" ]]
@@ -140,3 +140,4 @@ fi
 expect_version old
 no_green
 echo "PASS: interrupted rollback resumed"
+

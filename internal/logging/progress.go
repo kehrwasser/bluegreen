@@ -123,6 +123,7 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 					*status = "Error"
 				}
 				if progress.interactive {
+					progress.phase = Colored(progress.color, "31", "FAIL") + " " + progress.phase
 					progress.render("", "")
 				} else {
 					progress.event(action, "FAIL", "31", time.Since(started))
@@ -151,6 +152,7 @@ func (progress *Progress) Execute(ctx context.Context, action plan.Action) error
 			}
 			if progress.runner != nil { progress.observeRoutes(ctx, state) }
 			if progress.interactive {
+				progress.phase = Colored(progress.color, "32", "✓") + " " + progress.phase + " (" + time.Since(started).Round(time.Millisecond).String() + ")"
 				progress.render("", "")
 			} else {
 				progress.event(action, "OK", "32", time.Since(started))
@@ -286,7 +288,7 @@ func (progress *Progress) initialize(ctx context.Context) {
 	fmt.Fprintf(progress.output, "Bluegreen · Deployment\nProject: %s\n", progress.current.Name)
 	for _, state := range progress.services {
 		state.targetImage = progress.target.Services[state.name].Image
-		fmt.Fprintf(progress.output, "%s: %s → %s\n", state.name, progress.current.Services[state.name].Image, state.targetImage)
+		fmt.Fprintf(progress.output, "%s: %s → %s (requested definitions)\n", state.name, progress.current.Services[state.name].Image, state.targetImage)
 		state.originalImage, state.original = progress.observeInstance(ctx, state.name)
 		state.greenImage, state.green = progress.observeInstance(ctx, state.name+"-green")
 		if state.green == "Absent" { state.green = "" }
@@ -338,7 +340,10 @@ func (progress *Progress) observeRoutes(ctx context.Context, state *serviceState
 	for _, endpoint := range state.endpoints {
 		dial := live[":"+endpoint[2]]
 		// Legacy single-route delegates listen on port 8080 inside the container.
-		if dial == "" && len(live) == 1 { dial = live[":8080"] }
+		if dial == "" && len(live) == 1 {
+			bindings, err := progress.runner.Query(ctx, "port", state.delegate, "8080/tcp")
+			if err == nil && strings.Contains(string(bindings), "127.0.0.1:"+endpoint[2]+"\n") { dial = live[":8080"] }
+		}
 		if dial == "" { return }
 		state.live[endpoint[2]] = dial
 		host, port, err := net.SplitHostPort(dial)
@@ -357,7 +362,7 @@ func imageLabel(image string) string {
 func phaseDescription(action plan.Action) string {
 	switch action.Kind {
 	case plan.Expand:
-		return "Expansion — start a temporary container with the desired version; traffic stays on the original."
+		return "Expansion — start a temporary container with the desired version; before switching traffic."
 	case plan.SwitchTraffic:
 		if action.Instance != action.Service { return "Switch traffic — route new requests to the ready green container." }
 		return "Switch traffic back — route new requests to the original service name."
@@ -378,7 +383,7 @@ func (progress *Progress) Complete() {
 	sort.Strings(names)
 	for _, name := range names {
 		status := "unchanged"
-		if progress.completed[name] { status = "completed" }
+		if progress.completed[name] { status = "completed"; for _, state := range progress.services { if state.name == name { fmt.Fprintf(progress.output, "  ✓ %s: %s\n", name, state.originalImage); break } }; continue }
 		for _, skipped := range progress.skipped { if name == skipped { status = "skipped" } }
 		fmt.Fprintf(progress.output, "  %s: %s\n", name, status)
 	}

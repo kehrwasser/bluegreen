@@ -56,7 +56,11 @@ if ./bluegreen apply --current compose.old.yml --target compose.new.yml --plain;
   exit 1
 fi
 check_response http://127.0.0.1:38080 frontend-old
-./bluegreen apply --current compose.old.yml --target compose.new.yml --service frontend --accept-no-healthchecks --plain
+backend_id="$(docker compose -f compose.old.yml ps -q backend)"
+./bluegreen apply --current compose.old.yml --target compose.new.yml --service frontend --accept-no-healthchecks --plain | tee "$work/selected.log"
+grep 'Caddy http://127.0.0.1:38080 → frontend-green:80' "$work/selected.log"
+grep 'Caddy http://127.0.0.1:38080 → frontend:80' "$work/selected.log"
+[[ "$(docker compose -f compose.old.yml ps -q backend)" == "$backend_id" ]]
 check_response http://127.0.0.1:38080 frontend-new
 check_response http://127.0.0.1:38081 backend-old
 # Restore only the selected service, then exercise the complete deployment.

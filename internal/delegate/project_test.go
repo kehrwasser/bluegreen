@@ -114,3 +114,32 @@ func TestProjectSwitchUsesLiveCaddyConfig(t *testing.T) {
 		t.Fatalf("unexpected reload: %+v", runner.calls)
 	}
 }
+
+
+func TestLiveUpstreamsReadActualGreenRoute(t *testing.T) {
+	project := ProjectDelegate{Routes: []ProjectRoute{
+		{"frontend", "app_default", 8080, 80, 18080},
+		{"backend", "app_default", 8081, 80, 18081},
+	}}
+	config, err := project.initialConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	switcher := ProjectSwitcher{Project: project, Service: "frontend"}
+	config, err = switcher.updatedConfig(config, "frontend-green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &projectRecordingRunner{live: config}
+	live, err := LiveUpstreams(context.Background(), runner, "proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live[":18080"] != "frontend-green:80" || live[":18081"] != "backend:80" {
+		t.Fatalf("unexpected live routes: %v", live)
+	}
+	runner.live = []byte("not JSON")
+	if _, err := LiveUpstreams(context.Background(), runner, "proxy"); err == nil {
+		t.Fatal("invalid routing must not be reported as verified")
+	}
+}

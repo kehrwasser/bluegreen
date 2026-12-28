@@ -15,9 +15,9 @@ func newDelegateListCommand() *cobra.Command {
 	var project string
 	var jsonOutput bool
 	command := &cobra.Command{
-		Use: "list",
+		Use:   "list",
 		Short: "List managed delegates and live Caddy routing",
-		Args: cobra.NoArgs,
+		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			delegates, err := delegate.List(command.Context(), delegate.DockerRunner{}, project)
 			if err != nil {
@@ -53,9 +53,9 @@ func newDelegateDownCommand() *cobra.Command {
 	var project string
 	var redirected bool
 	command := &cobra.Command{
-		Use: "down",
+		Use:   "down",
 		Short: "Remove a managed delegate after redirecting the outer proxy",
-		Args: cobra.NoArgs,
+		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			if !redirected {
 				return fmt.Errorf("redirect the outer proxy to the original services first, then use --confirm-proxy-redirected")

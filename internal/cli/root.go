@@ -47,7 +47,7 @@ func newPlanCommand() *cobra.Command {
 
 func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string, jsonOutput bool, services []string) error {
  if currentComposePath == "" || targetComposePath == "" {
-  return fmt.Errorf("--old and --new must be non-empty paths")
+  return fmt.Errorf("--current and --target must be non-empty paths")
  }
  deploymentProjects, err := compose.LoadDeploymentProjects(ctx, currentComposePath, targetComposePath)
  if err != nil { return err }

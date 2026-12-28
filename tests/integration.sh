@@ -201,7 +201,7 @@ sleep 2
 start_download
 deployment_started=$SECONDS
 deployment_result=0
-"$work/bluegreen" apply --old "$work/old.yml" --new "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout "${DEPLOY_TIMEOUT:-2m}" --verbose --yes 2>&1 | tee "$work/deployment.log" || deployment_result=$?
+"$work/bluegreen" apply --current "$work/old.yml" --target "$work/new.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout "${DEPLOY_TIMEOUT:-2m}" --verbose 2>&1 | tee "$work/deployment.log" || deployment_result=$?
 deployment_seconds=$((SECONDS - deployment_started))
 download_result=0
 finish_download || download_result=$?
@@ -321,7 +321,7 @@ sed 's/"wget", "-q", "-O", "\/dev\/null", "http:\/\/127.0.0.1\/"/"false"/g; s/re
 rm -f "$work/stop"
 probe frontend 18081 & pid_a=$!
 probe backend 18082 & pid_b=$!
-if "$work/bluegreen" apply --old "$work/new.yml" --new "$work/bad.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout 30s --plain --yes > "$work/rejected.log" 2>&1; then
+if "$work/bluegreen" apply --current "$work/new.yml" --target "$work/bad.yml" --route "frontend=$proxy_a,${project}_default,18081,80" --route "backend=$proxy_b,${project}_default,18082,80" --timeout 30s --plain > "$work/rejected.log" 2>&1; then
   echo "FAIL: unhealthy deployment unexpectedly succeeded" >&2
   exit 1
 fi
@@ -337,3 +337,4 @@ fi
 [[ "$(curl -fsS http://127.0.0.1:18081/)" == frontend-2 ]]
 [[ "$(curl -fsS http://127.0.0.1:18082/)" == backend-2 ]]
 echo "PASS: unhealthy green rejected; originals remain reachable"
+

@@ -44,4 +44,3 @@ func TestFailedSwitchDoesNotClaimTraffic(t *testing.T) {
 		t.Fatal(output.String())
 	}
 }
-

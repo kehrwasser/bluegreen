@@ -62,8 +62,9 @@ func loadAndValidateProject(ctx context.Context, projectOptions *composecli.Proj
 // LoadDeploymentProjects loads both files independently.
 func LoadDeploymentProjects(ctx context.Context, currentComposePath, targetComposePath string) (DeploymentProjects, error) {
  currentProject, err := LoadProject(ctx, currentComposePath)
- if err != nil { return DeploymentProjects{}, fmt.Errorf("old compose: %w", err) }
+ if err != nil { return DeploymentProjects{}, fmt.Errorf("current compose: %w", err) }
  targetProject, err := LoadProject(ctx, targetComposePath)
- if err != nil { return DeploymentProjects{}, fmt.Errorf("new compose: %w", err) }
+ if err != nil { return DeploymentProjects{}, fmt.Errorf("target compose: %w", err) }
  return DeploymentProjects{Current: currentProject, Target: targetProject}, nil
 }
+
