@@ -231,3 +231,31 @@ including the final `mv`. Use a consistent project directory and Docker context
 through recovery. A failure between successful Bluegreen exit and pipeline
 promotion requires the pipeline to retain and promote the result before the
 next deployment; Bluegreen does not replace the input file itself.
+
+## Local deployment simulation with Just
+
+With Go, Docker Compose, `just`, and `curl` installed, run from the repository root:
+
+```sh
+just demo-init             # native Compose v1 + delegate
+just demo-status           # frontend v1, backend v1
+just demo-deploy frontend  # only frontend v2; promote compose.result.yml
+just demo-status           # frontend v2, backend v1
+just demo-deploy backend   # backend v2; promote the resulting Compose again
+just demo-status           # both v2
+just demo-clean            # remove the disposable demonstration project
+```
+
+`just demo-run` executes and checks the whole sequence, leaving both services up.
+To test the automatic initial deployment instead, start with
+`just demo-init-bluegreen` (on a clean demo), then deploy either service as above.
+
+The fixture changes both HTTP responses in v2 so skipped changes are visible.
+Read the running versions via the Caddy delegate at `http://127.0.0.1:18891/`
+(frontend) and `http://127.0.0.1:18892/` (backend). Ports 8891, 8892, 18891, and
+18892 must be free. All app and delegate host bindings are loopback-only.
+The project is named `bluegreen-local-demo`; generated files, the binary and
+recovery state stay in the ignored `examples/local-deployment/.run/` directory.
+The `demo-deploy` recipe displays the result diff before atomically promoting
+it; it never replaces the current file if Bluegreen exits unsuccessfully.
+`demo-clean` deliberately discards this demo's recovery state and containers.

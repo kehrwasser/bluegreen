@@ -1,0 +1,20 @@
+name: bluegreen-local-demo
+services:
+  frontend:
+    image: nginx:alpine
+    command: ["/bin/sh", "-c", "echo frontend v2 > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    ports: ['127.0.0.1:8891:80']
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 1s
+      timeout: 2s
+      retries: 20
+  backend:
+    image: nginx:alpine
+    command: ["/bin/sh", "-c", "echo backend v2 > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+    ports: ['127.0.0.1:8892:80']
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 1s
+      timeout: 2s
+      retries: 20
