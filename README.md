@@ -232,30 +232,26 @@ through recovery. A failure between successful Bluegreen exit and pipeline
 promotion requires the pipeline to retain and promote the result before the
 next deployment; Bluegreen does not replace the input file itself.
 
-## Local deployment simulation with Just
+## Local deployment step with Just
 
-With Go, Docker Compose, `just`, and `curl` installed, run from the repository root:
+With `bluegreen` installed and Docker running, put `compose.next.yml` next to
+the Justfile. Run the same deployment recipe for initial deployments and updates:
 
 ```sh
-just demo-init             # native Compose v1 + delegate
-just demo-status           # frontend v1, backend v1
-just demo-deploy frontend  # only frontend v2; promote compose.result.yml
-just demo-status           # frontend v2, backend v1
-just demo-deploy backend   # backend v2; promote the resulting Compose again
-just demo-status           # both v2
-just demo-clean            # remove the disposable demonstration project
+just deploy           # initial deployment or full update
+just deploy frontend  # selective update of frontend
 ```
 
-`just demo-run` executes and checks the whole sequence, leaving both services up.
-To test the automatic initial deployment instead, start with
-`just demo-init-bluegreen` (on a clean demo), then deploy either service as above.
+For the sample project, stage `examples/local-deployment/compose.v1.yml` as
+`compose.next.yml` before the first run, and `compose.v2.yml` before the next.
+The recipe never stages the target itself: the caller supplies the new file.
+It only promotes `compose.result.yml` after `bluegreen apply` succeeds.
+The initial deployment automatically creates the delegate. If adopting an
+existing Compose project, run `bluegreen delegate up` once before the first
+Bluegreen update instead. Do not start a new delegate on every update.
 
-The fixture changes both HTTP responses in v2 so skipped changes are visible.
-Read the running versions via the Caddy delegate at `http://127.0.0.1:18891/`
-(frontend) and `http://127.0.0.1:18892/` (backend). Ports 8891, 8892, 18891, and
-18892 must be free. All app and delegate host bindings are loopback-only.
-The project is named `bluegreen-local-demo`; generated files, the binary and
-recovery state stay in the ignored `examples/local-deployment/.run/` directory.
-The `demo-deploy` recipe displays the result diff before atomically promoting
-it; it never replaces the current file if Bluegreen exits unsuccessfully.
-`demo-clean` deliberately discards this demo's recovery state and containers.
+In CI, mount the persistent deployment directory into the execution container
+and stage the next Compose file in that same directory. Keep the Bluegreen
+state directory persistent as described above; a checkout-only workspace is
+not a substitute for the deployed state. Use the same Docker daemon and stable
+project name for each run.

@@ -1,4 +1,4 @@
-name: Verify local demo
+name: Verify deployment step
 on:
   push:
     paths:
@@ -11,7 +11,7 @@ on:
       - go.sum
   workflow_dispatch:
 jobs:
-  demo:
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,13 +19,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: sudo apt-get update -qq && sudo apt-get install -y just
-      - run: just demo-run
-      - run: just demo-clean
       - run: |
-          just demo-init-bluegreen
-          just demo-check v1 v1
-          just demo-deploy frontend
-          just demo-check v2 v1
-      - name: Cleanup
-        if: always()
-        run: just demo-clean
+          go build -o "$RUNNER_TEMP/bluegreen" ./cmd/bluegreen
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: |
+          cp examples/local-deployment/compose.v1.yml compose.next.yml
+          just deploy
+          test "$(curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18891/)" = 'frontend v1'
+          test "$(curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18892/)" = 'backend v1'
+      - run: |
+          cp examples/local-deployment/compose.v2.yml compose.next.yml
+          just deploy frontend
+          test "$(curl -fsS http://127.0.0.1:18891/)" = 'frontend v2'
+          test "$(curl -fsS http://127.0.0.1:18892/)" = 'backend v1'
+          grep -Fq 'echo frontend v2 ' compose.yml
+          grep -Fq 'echo backend v1 ' compose.yml
