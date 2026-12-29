@@ -22,6 +22,7 @@ demo-init: demo-build
     cp "{{demo_dir}}/compose.v1.yml" "{{work}}/compose.yml"
     docker compose -f "{{work}}/compose.yml" up -d --wait
     "{{bluegreen}}" delegate up --project "{{project}}"
+    just demo-check v1 v1
 
 # Alternative: simulate a CI initial deployment through Bluegreen itself.
 demo-init-bluegreen: demo-build
@@ -29,6 +30,7 @@ demo-init-bluegreen: demo-build
     cp "{{demo_dir}}/compose.v1.yml" "{{work}}/compose.initial.yml"
     "{{bluegreen}}" apply --current "{{work}}/compose.yml" --target "{{work}}/compose.initial.yml" --output "{{work}}/compose.result.yml" --timeout 5m
     mv "{{work}}/compose.result.yml" "{{work}}/compose.yml"
+    just demo-check v1 v1
 
 # Deploy one service from v2, then promote the effective result (not the v2 target).
 demo-deploy service: demo-build
@@ -44,22 +46,21 @@ demo-deploy service: demo-build
 # Inspect live HTTP responses through the delegate and the current Compose file.
 demo-status:
     docker compose -f "{{work}}/compose.yml" ps
-    @curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18891/
-    @curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18892/
+    @curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18891/
+    @curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18892/
     @echo 'Current Compose:'
     @cat "{{work}}/compose.yml"
 
 # Assert actual service versions through Caddy, including after a partial rollout.
 demo-check frontend backend:
-    test "$(curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18891/)" = "frontend {{frontend}}"
-    test "$(curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18892/)" = "backend {{backend}}"
+    test "$(curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18891/)" = "frontend {{frontend}}"
+    test "$(curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:18892/)" = "backend {{backend}}"
     grep -Fq 'echo frontend {{frontend}} ' "{{work}}/compose.yml"
     grep -Fq 'echo backend {{backend}} ' "{{work}}/compose.yml"
 
 # Run the entire local simulation. Leave the final containers up for inspection.
 demo-run:
     just demo-init
-    just demo-check v1 v1
     just demo-deploy frontend
     just demo-check v2 v1
     just demo-deploy backend
