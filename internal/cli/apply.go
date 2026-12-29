@@ -49,7 +49,7 @@ func newApplyCommand() *cobra.Command {
 				return err
 			}
 			if initial {
-				return fmt.Errorf("current Compose file missing; initialize with docker compose up -d --wait, then bluegreen delegate up")
+				return fmt.Errorf("current Compose file missing; initialize with bluegreen init -f compose.yml")
 			}
 			targetProject, err := compose.LoadProject(command.Context(), paths.target)
 			if err != nil {

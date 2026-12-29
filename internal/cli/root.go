@@ -23,7 +23,7 @@ func Run(ctx context.Context, arguments []string, output, errorOutput io.Writer)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(output)
 	rootCommand.SetErr(errorOutput)
-	rootCommand.AddCommand(newPlanCommand(), newApplyCommand(), newDelegateCommand())
+	rootCommand.AddCommand(newPlanCommand(), newApplyCommand(), newDelegateCommand(), newInitCommand())
 	return rootCommand.ExecuteContext(ctx)
 }
 

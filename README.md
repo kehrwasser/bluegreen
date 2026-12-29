@@ -186,6 +186,10 @@ snapshots and `--verbose` adds native command diagnostics. Colors are disabled
 for redirected output or when NO_COLOR is set. Initial state is observed through
 Docker and Caddy; subsequent readiness means the native Compose wait succeeded.
 
+## Initialization
+
+Run `bluegreen init -f compose.yml` with an existing Compose source file. It starts a missing project using native Compose, creates a missing delegate, and leaves an existing project with a working delegate unchanged. A delegate without a project or an unfinished deployment is rejected. Existing services are never updated or restarted by init. Configure the outer reverse proxy separately. Apply never initializes projects.
+
 ## Pipeline deployment (updates and selective rollouts)
 
 Keep the current and target Compose files in the same project directory, with a
