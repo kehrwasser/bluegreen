@@ -14,10 +14,10 @@ import (
 	"github.com/kehrwasser/bluegreen/internal/plan"
 )
 
-func TestApplyRequiresComposePaths(t *testing.T) {
+func TestApplyRequiresTarget(t *testing.T) {
 	var output bytes.Buffer
 	err := Run(context.Background(), []string{"apply", "--current", "old.yml"}, &output, &output)
-	if err == nil || err.Error() != "--current and --target must be non-empty paths" {
+	if err == nil || err.Error() != "--target is required" {
 		t.Fatalf("expected missing paths error, got %v", err)
 	}
 }
@@ -67,5 +67,21 @@ func TestManagedRoutesUseNormalizedComposePortsWithoutHealthcheck(t *testing.T) 
 	}
 	if _, _, err := managedRoutes(project, delegate.DockerRunner{}, projects, []string{"backend"}); err == nil {
 		t.Fatal("modified unpublished service must not be deployed without an explicit route")
+	}
+}
+
+func TestApplyDiscoversCurrentComposeFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "compose.yaml")
+	if err := os.WriteFile(path, []byte("name: example\nservices:\n  frontend:\n    image: nginx:1.26\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMPOSE_FILE", path)
+	paths := composePaths{target: "next.yml"}
+	if err := paths.validate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if paths.current != path {
+		t.Fatalf("expected discovered current file %q, got %q", path, paths.current)
 	}
 }
