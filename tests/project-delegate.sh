@@ -36,7 +36,7 @@ EOF
 done
 cd "$work"
 docker compose -f compose.old.yml up -d --wait
-./bluegreen delegate up
+./bluegreen delegate up -f compose.old.yml
 check_response() {
   local url="$1" expected="$2" response
   response="$(curl --noproxy '*' --fail --silent --show-error --retry 8 --retry-all-errors --max-time 10 "$url")"
