@@ -242,3 +242,7 @@ and stage the next Compose file in that same directory. Keep the Bluegreen
 state directory persistent as described above; a checkout-only workspace is
 not a substitute for the deployed state. Use the same Docker daemon and stable
 project name for each run.
+
+## Compose file discovery
+
+`init` and `delegate up` accept `-f FILE`; without it they use compose-go default discovery, including COMPOSE_FILE and default overrides. `apply` and `plan` discover the current file when --current is omitted; --target remains required. Multiple discovered files are rejected for apply/plan because result promotion currently requires a single source file. Consolidate the source or explicitly select a standalone file. Manual delegate mode uses its explicit network configuration.

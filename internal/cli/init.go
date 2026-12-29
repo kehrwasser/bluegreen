@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/kehrwasser/bluegreen/internal/compose"
 	"github.com/kehrwasser/bluegreen/internal/delegate"
@@ -19,11 +18,7 @@ func newInitCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			ctx := command.Context()
-			path, err := filepath.Abs(composeFile)
-			if err != nil {
-				return err
-			}
-			project, err := compose.LoadProject(ctx, path)
+			project, err := compose.DiscoverProject(ctx, composeFile)
 			if err != nil {
 				return err
 			}
@@ -66,11 +61,16 @@ func newInitCommand() *cobra.Command {
 				if _, err := delegate.InitialProject(project, portOffset); err != nil {
 					return err
 				}
-				if err := runner.Run(ctx, nil, "compose", "--project-name", project.Name, "--file", path, "up", "-d", "--wait"); err != nil {
+				args := []string{"compose", "--project-name", project.Name}
+				for _, path := range project.ComposeFiles {
+					args = append(args, "--file", path)
+				}
+				args = append(args, "up", "-d", "--wait")
+				if err := runner.Run(ctx, nil, args...); err != nil {
 					return err
 				}
 			}
-			proxy, err := delegate.DiscoverProject(ctx, runner, filepath.Dir(path), project.Name, portOffset)
+			proxy, err := delegate.DiscoverProject(ctx, runner, project.WorkingDir, project.Name, portOffset)
 			if err != nil {
 				return err
 			}
@@ -84,7 +84,7 @@ func newInitCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().StringVarP(&composeFile, "file", "f", "compose.yml", "Existing Compose source file")
+	command.Flags().StringVarP(&composeFile, "file", "f", "", "Compose file (default: automatic discovery)")
 	command.Flags().IntVar(&portOffset, "port-offset", 10000, "Delegate listener offset")
 	return command
 }

@@ -89,3 +89,27 @@ func LoadDeploymentProjects(ctx context.Context, currentComposePath, targetCompo
 	}
 	return DeploymentProjects{Current: currentProject, Target: targetProject}, nil
 }
+
+// DiscoverProject uses Compose's own environment and default file discovery.
+func DiscoverProject(ctx context.Context, path string) (*types.Project, error) {
+	if path != "" {
+		return LoadProject(ctx, path)
+	}
+	options, err := composecli.NewProjectOptions(nil,
+		composecli.WithOsEnv,
+		composecli.WithEnvFiles(),
+		composecli.WithDotEnv,
+		composecli.WithConfigFileEnv,
+		composecli.WithDefaultConfigPath,
+		composecli.WithEnvFiles(),
+		composecli.WithDotEnv,
+		composecli.WithProfiles([]string{"*"}),
+		composecli.WithResolvedPaths(true),
+		composecli.WithNormalization(true),
+		composecli.WithConsistency(true),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return loadAndValidateProject(ctx, options, "default Compose files")
+}

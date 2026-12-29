@@ -36,7 +36,7 @@ func newPlanCommand() *cobra.Command {
 		Short: "Compare current and target Compose service definitions",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if err := paths.validate(); err != nil {
+			if err := paths.validate(command.Context()); err != nil {
 				return err
 			}
 			return executePlanCommand(command.Context(), command.OutOrStdout(), paths.current, paths.target, jsonOutput, services)

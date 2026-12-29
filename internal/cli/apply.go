@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"sort"
 	"strconv"
@@ -31,7 +30,7 @@ func newApplyCommand() *cobra.Command {
 		Short: "Execute a blue/green deployment using existing delegates",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if err := paths.validate(); err != nil {
+			if err := paths.validate(command.Context()); err != nil {
 				return err
 			}
 			if resume && rollback {
@@ -196,6 +195,7 @@ func newDelegateCommand() *cobra.Command {
 	var route delegate.Route
 	var verbose, jsonOutput bool
 	var projectName string
+	var composeFile string
 	var portOffset int
 	parent := &cobra.Command{Use: "delegate", Short: "Manage independent Caddy delegates"}
 	up := &cobra.Command{
@@ -208,11 +208,14 @@ func newDelegateCommand() *cobra.Command {
 				runner.Output = command.ErrOrStderr()
 			}
 			if config.ContainerName == "" && config.Network == "" && config.HostPort == 0 && route.Service == "" && route.Port == 0 {
-				directory, err := os.Getwd()
+				source, err := compose.DiscoverProject(command.Context(), composeFile)
 				if err != nil {
 					return err
 				}
-				project, err := delegate.DiscoverProject(command.Context(), runner, directory, projectName, portOffset)
+				if projectName != "" && projectName != source.Name {
+					return fmt.Errorf("--project does not match Compose project %q", source.Name)
+				}
+				project, err := delegate.DiscoverProject(command.Context(), runner, source.WorkingDir, source.Name, portOffset)
 				if err != nil {
 					return err
 				}
@@ -294,6 +297,7 @@ func newDelegateCommand() *cobra.Command {
 			return err
 		},
 	}
+	up.Flags().StringVarP(&composeFile, "file", "f", "", "Compose file (default: automatic discovery)")
 	up.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream Docker command output")
 	up.Flags().StringVar(&config.ContainerName, "name", "", "Delegate container name")
 	up.Flags().StringVar(&config.Network, "network", "", "Existing Docker network")
