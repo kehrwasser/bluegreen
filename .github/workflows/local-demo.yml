@@ -23,8 +23,9 @@ jobs:
           go build -o "$RUNNER_TEMP/bluegreen" ./cmd/bluegreen
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: |
-          cp examples/local-deployment/compose.v1.yml compose.next.yml
-          just deploy
+          cp examples/local-deployment/compose.v1.yml compose.yml
+          docker compose -f compose.yml up -d --wait
+          bluegreen delegate up --project bluegreen-local-demo
           test "$(curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18891/)" = 'frontend v1'
           test "$(curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18892/)" = 'backend v1'
       - run: |

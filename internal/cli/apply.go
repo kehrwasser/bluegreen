@@ -25,7 +25,6 @@ func newApplyCommand() *cobra.Command {
 	var routeSpecs []string
 	var timeout time.Duration
 	var resultPath string
-	var initialPortOffset int
 	var confirmed, verbose, plain, resume, rollback, acceptNoHealthchecks bool
 	command := &cobra.Command{
 		Use:   "apply",
@@ -49,6 +48,9 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if initial {
+				return fmt.Errorf("current Compose file missing; initialize with docker compose up -d --wait, then bluegreen delegate up")
+			}
 			targetProject, err := compose.LoadProject(command.Context(), paths.target)
 			if err != nil {
 				return fmt.Errorf("target compose: %w", err)
@@ -66,14 +68,8 @@ func newApplyCommand() *cobra.Command {
 			if verbose {
 				runner.Output = command.ErrOrStderr()
 			}
-			if err := deploymentState(command.Context(), runner, session, targetProject.Name, initial, resume || rollback); err != nil {
+			if err := deploymentState(command.Context(), runner, session, targetProject.Name, resume || rollback); err != nil {
 				return err
-			}
-			if initial {
-				if len(services) != 0 || len(routeSpecs) != 0 {
-					return fmt.Errorf("initial deployment requires the full project and automatic delegate routes")
-				}
-				return applyInitial(command.Context(), command.OutOrStdout(), command.ErrOrStderr(), paths, targetProject, runner, session, mode, resultPath, timeout, initialPortOffset, acceptNoHealthchecks)
 			}
 			currentProject, err := compose.LoadProject(command.Context(), paths.current)
 			if err != nil {
@@ -154,7 +150,6 @@ func newApplyCommand() *cobra.Command {
 	}
 	paths.bind(command)
 	command.Flags().StringVar(&resultPath, "output", "", "Write resulting Compose file after success (never overwrite)")
-	command.Flags().IntVar(&initialPortOffset, "port-offset", 10000, "Delegate listener offset for initial deployment")
 	command.Flags().StringSliceVar(&services, "service", nil, "Deploy only these services (repeatable)")
 	command.Flags().BoolVar(&acceptNoHealthchecks, "accept-no-healthchecks", false, "Allow services without an explicit enabled healthcheck")
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")

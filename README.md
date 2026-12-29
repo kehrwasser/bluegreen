@@ -186,7 +186,7 @@ snapshots and `--verbose` adds native command diagnostics. Colors are disabled
 for redirected output or when NO_COLOR is set. Initial state is observed through
 Docker and Caddy; subsequent readiness means the native Compose wait succeeded.
 
-## Pipeline deployment (initial and selective)
+## Pipeline deployment (updates and selective rollouts)
 
 Keep the current and target Compose files in the same project directory, with a
 stable project name (`name:` or an unchanged directory/environment). The
@@ -198,18 +198,7 @@ bluegreen apply --current compose.yml --target compose.next.yml --output compose
   && mv compose.result.yml compose.yml
 ```
 
-If `compose.yml` does not exist and Docker has no containers for the project,
-Bluegreen plans an initial deployment: Compose starts the full project with
-`up --detach --wait`, then Bluegreen creates its independent HTTP delegate
-where static published TCP ports exist. Use `--port-offset` to change the
-initial delegate port offset. The outer proxy is still provisioned separately.
-A mismatched file/container state fails closed; stopped containers count as
-existing. `plan` can preview an initial deployment without Docker. Initial
-rollouts cannot use `--service` or manual `--route`. On failure retain the target
-and rerun with `--resume` or `--rollback`; initial rollback removes the managed
-delegate first and runs Compose down without deleting volumes. The delegate
-start uses the existing Docker lifecycle and is replayable; it does not add a
-separate health polling mechanism.
+Initialize the application separately with `docker compose -f compose.yml up -d --wait`, then run `bluegreen delegate up` and configure the outer reverse proxy. Apply never creates delegates or performs initial installations. A missing current file, missing Docker project, or missing delegate for a changed service fails closed. Stopped containers count as existing.
 
 For selective rollouts pass `--service SERVICE` (repeatable) and promote the
 result, not the target. `--output` stages an unresolved source YAML before the
@@ -235,20 +224,14 @@ next deployment; Bluegreen does not replace the input file itself.
 ## Local deployment step with Just
 
 With `bluegreen` installed and Docker running, put `compose.next.yml` next to
-the Justfile. Run the same deployment recipe for initial deployments and updates:
+the Justfile. Initialize the project and delegate separately, then run the deployment recipe for updates:
 
 ```sh
-just deploy           # initial deployment or full update
+just deploy           # full update
 just deploy frontend  # selective update of frontend
 ```
 
-For the sample project, stage `examples/local-deployment/compose.v1.yml` as
-`compose.next.yml` before the first run, and `compose.v2.yml` before the next.
-The recipe never stages the target itself: the caller supplies the new file.
-It only promotes `compose.result.yml` after `bluegreen apply` succeeds.
-The initial deployment automatically creates the delegate. If adopting an
-existing Compose project, run `bluegreen delegate up` once before the first
-Bluegreen update instead. Do not start a new delegate on every update.
+For the sample project, copy `examples/local-deployment/compose.v1.yml` to `compose.yml`, run `docker compose up -d --wait` and `bluegreen delegate up`. Stage `compose.v2.yml` as `compose.next.yml` for the update. The recipe only promotes `compose.result.yml` after apply succeeds. It never creates a delegate.
 
 In CI, mount the persistent deployment directory into the execution container
 and stage the next Compose file in that same directory. Keep the Bluegreen

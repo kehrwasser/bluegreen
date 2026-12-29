@@ -32,11 +32,18 @@ services:
       retries: 20
 YAML
 cd "$work"
-./bluegreen plan --current compose.yml --target compose.next.yml --json | grep '"initial":true'
-./bluegreen apply --current compose.yml --target compose.next.yml --output compose.result.yml --timeout 5m
-cmp compose.next.yml compose.result.yml
-test ! -e compose.yml
-mv compose.result.yml compose.yml
+if ./bluegreen plan --current compose.yml --target compose.next.yml; then exit 1; fi
+if ./bluegreen apply --current compose.yml --target compose.next.yml --output compose.result.yml; then exit 1; fi
+test ! -e compose.result.yml
+test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")"
+cp compose.next.yml compose.yml
+if ./bluegreen apply --current compose.yml --target compose.next.yml; then exit 1; fi
+docker compose -f compose.yml up -d --wait
+sed 's/nginx:alpine/nginx:stable-alpine/' compose.yml > compose.next.yml
+if ./bluegreen apply --current compose.yml --target compose.next.yml --output compose.result.yml; then exit 1; fi
+test ! -e compose.result.yml
+test -z "$(docker ps -aq --filter "label=io.bluegreen.project=$project")"
+./bluegreen delegate up --project "$project"
 # The delegate is independent and Docker Compose owns service readiness.
 for attempt in $(seq 1 30); do
   if curl -fsS http://127.0.0.1:18900/ >/dev/null; then break; fi
