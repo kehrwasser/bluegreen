@@ -49,3 +49,29 @@ func TestFailedExpansionRollbackDoesNotStartTarget(t *testing.T) {
  if err := session.Run(context.Background(), forward, plan.Result{}, runtime, "fingerprint", "rollback"); err != nil { t.Fatal(err) }
  if len(runtime.calls)!=2 || runtime.calls[0]!="api" || runtime.calls[1]!="api-green" { t.Fatalf("unexpected rollback: %v",runtime.calls) }
 }
+
+
+func TestInitialRollbackRemovesDelegateBeforeProject(t *testing.T) {
+ forward := plan.Result{Initial:true, Actions: []plan.Action{{Kind:plan.StartProject,Instance:"project"},{Kind:plan.StartDelegate,Instance:"delegate"}}}
+ reverse := plan.Result{Initial:true, Actions: []plan.Action{{Kind:plan.StopDelegate,Instance:"delegate"},{Kind:plan.StopProject,Instance:"project"}}}
+ session, err := Open(t.TempDir(), "project")
+ if err != nil { t.Fatal(err) }; defer session.Close()
+ runtime := &testRuntime{fail:"delegate"}
+ published := false
+ publish := func() error { published = true; return nil }
+ if err := session.RunWithResult(context.Background(), forward, reverse, runtime, "initial", "apply", publish); err == nil || published { t.Fatal("failed initial deployment was published") }
+ runtime = &testRuntime{}
+ if err := session.RunWithResult(context.Background(), forward, reverse, runtime, "initial", "rollback", publish); err != nil { t.Fatal(err) }
+ if published || len(runtime.calls)!=2 || runtime.calls[0]!="delegate" || runtime.calls[1]!="project" { t.Fatalf("unexpected rollback: %v",runtime.calls) }
+}
+
+func TestResultPublicationFailurePreservesCheckpoint(t *testing.T) {
+ forward := plan.Result{Actions: []plan.Action{{Instance:"project"}}}
+ session, err := Open(t.TempDir(), "project")
+ if err != nil { t.Fatal(err) }; defer session.Close()
+ runtime := &testRuntime{}
+ if err := session.RunWithResult(context.Background(), forward, plan.Result{}, runtime, "export", "apply", func() error { return fmt.Errorf("disk full") }); err == nil { t.Fatal("expected publication failure") }
+ runtime = &testRuntime{}
+ if err := session.RunWithResult(context.Background(), forward, plan.Result{}, runtime, "export", "resume", func() error { return nil }); err != nil { t.Fatal(err) }
+ if len(runtime.calls)!=0 { t.Fatal("completed deployment actions were repeated") }
+}

@@ -25,6 +25,7 @@ type DockerRuntime struct {
 	Runner delegate.Runner
 	Routes map[string]ServiceRoute
 
+	InitialDelegate      delegate.ProjectDelegate
 	Timeout              time.Duration
 	AcceptNoHealthchecks bool
 	Warnings             io.Writer
@@ -39,6 +40,35 @@ func (runtime DockerRuntime) Validate(deploymentPlan plan.Result) error {
 	}
 	warned := map[string]bool{}
 	for _, action := range deploymentPlan.Actions {
+		if deploymentPlan.Initial {
+			if action.Project == nil {
+				return fmt.Errorf("missing initial Compose project")
+			}
+			switch action.Kind {
+			case plan.StartProject:
+				if _, err := action.Project.MarshalYAML(); err != nil {
+					return fmt.Errorf("invalid initial Compose state")
+				}
+				for name, service := range action.Project.Services {
+					if !HasHealthcheck(service) {
+						if !runtime.AcceptNoHealthchecks {
+							return fmt.Errorf("service %q has no explicit enabled healthcheck; define one or use --accept-no-healthchecks", name)
+						}
+						if runtime.Warnings != nil {
+							fmt.Fprintf(runtime.Warnings, "Warning: %s has no explicit enabled healthcheck; Compose readiness may only mean running.\n", name)
+						}
+					}
+				}
+			case plan.StartDelegate, plan.StopDelegate:
+				if _, ok := runtime.Runner.(delegate.QueryRunner); !ok {
+					return fmt.Errorf("initial delegate requires Docker query support")
+				}
+			case plan.StopProject:
+			default:
+				return fmt.Errorf("unsupported initial action %q", action.Kind)
+			}
+			continue
+		}
 		route, exists := runtime.Routes[action.Service]
 		if !exists || route.Delegate == nil || route.Port < 1 || route.Port > 65535 {
 			return fmt.Errorf("missing valid delegate route for %q", action.Service)
@@ -80,6 +110,15 @@ func (runtime DockerRuntime) Execute(ctx context.Context, action plan.Action) er
 	ctx, cancel := context.WithTimeout(ctx, runtime.Timeout)
 	defer cancel()
 	switch action.Kind {
+	case plan.StartProject:
+		return runtime.compose(ctx, action.Project, "up", "--detach", "--wait")
+	case plan.StartDelegate:
+		return runtime.InitialDelegate.InitialStart(ctx, runtime.Runner.(delegate.QueryRunner))
+	case plan.StopDelegate:
+		return runtime.InitialDelegate.InitialStop(ctx, runtime.Runner.(delegate.QueryRunner))
+	case plan.StopProject:
+		// No --volumes: named and anonymous persistent data are retained.
+		return runtime.compose(ctx, action.Project, "down")
 	case plan.Expand, plan.Consolidate:
 		// Compose owns readiness and graceful shutdown.
 		return runtime.compose(ctx, action.Project, "up", "--detach", "--no-deps",

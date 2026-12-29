@@ -21,3 +21,5 @@ jobs:
 
       - run: bash tests/recovery.sh
       - run: bash tests/caddy-cleanup.sh
+
+      - run: bash tests/initial.sh

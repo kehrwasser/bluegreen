@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/kehrwasser/bluegreen/internal/compose"
 	"github.com/kehrwasser/bluegreen/internal/diff"
 	"github.com/kehrwasser/bluegreen/internal/plan"
@@ -51,6 +52,31 @@ func newPlanCommand() *cobra.Command {
 func executePlanCommand(ctx context.Context, output io.Writer, currentComposePath, targetComposePath string, jsonOutput bool, services []string) error {
 	if currentComposePath == "" || targetComposePath == "" {
 		return fmt.Errorf("--current and --target must be non-empty paths")
+	}
+	initial, err := currentMissing(currentComposePath)
+	if err != nil {
+		return err
+	}
+	if initial {
+		if len(services) != 0 {
+			return fmt.Errorf("initial deployment requires the full project")
+		}
+		target, err := compose.LoadProject(ctx, targetComposePath)
+		if err != nil {
+			return fmt.Errorf("target compose: %w", err)
+		}
+		if _, _, err := plan.GenerateInitial(target); err != nil {
+			return err
+		}
+		result := diff.Compare(&types.Project{Name: target.Name}, target)
+		if jsonOutput {
+			return json.NewEncoder(output).Encode(struct {
+				diff.Result
+				Initial bool `json:"initial"`
+			}{result, true})
+		}
+		fmt.Fprintln(output, "Initial deployment (Docker state will be checked by apply)")
+		return printDiff(output, result)
 	}
 	deploymentProjects, err := compose.LoadDeploymentProjects(ctx, currentComposePath, targetComposePath)
 	if err != nil {

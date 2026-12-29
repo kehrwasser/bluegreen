@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -25,6 +24,8 @@ func newApplyCommand() *cobra.Command {
 	var services []string
 	var routeSpecs []string
 	var timeout time.Duration
+	var resultPath string
+	var initialPortOffset int
 	var confirmed, verbose, plain, resume, rollback, acceptNoHealthchecks bool
 	command := &cobra.Command{
 		Use:   "apply",
@@ -34,10 +35,51 @@ func newApplyCommand() *cobra.Command {
 			if err := paths.validate(); err != nil {
 				return err
 			}
-			projects, err := compose.LoadDeploymentProjects(command.Context(), paths.current, paths.target)
+			if resume && rollback {
+				return fmt.Errorf("--resume and --rollback are mutually exclusive")
+			}
+			mode := "apply"
+			if resume {
+				mode = "resume"
+			}
+			if rollback {
+				mode = "rollback"
+			}
+			initial, err := currentMissing(paths.current)
 			if err != nil {
 				return err
 			}
+			targetProject, err := compose.LoadProject(command.Context(), paths.target)
+			if err != nil {
+				return fmt.Errorf("target compose: %w", err)
+			}
+			directory, err := stateDirectory()
+			if err != nil {
+				return err
+			}
+			session, err := recovery.Open(directory, targetProject.Name)
+			if err != nil {
+				return err
+			}
+			defer session.Close()
+			runner := delegate.DockerRunner{}
+			if verbose {
+				runner.Output = command.ErrOrStderr()
+			}
+			if err := deploymentState(command.Context(), runner, session, targetProject.Name, initial, resume || rollback); err != nil {
+				return err
+			}
+			if initial {
+				if len(services) != 0 || len(routeSpecs) != 0 {
+					return fmt.Errorf("initial deployment requires the full project and automatic delegate routes")
+				}
+				return applyInitial(command.Context(), command.OutOrStdout(), command.ErrOrStderr(), paths, targetProject, runner, session, mode, resultPath, timeout, initialPortOffset, acceptNoHealthchecks)
+			}
+			currentProject, err := compose.LoadProject(command.Context(), paths.current)
+			if err != nil {
+				return fmt.Errorf("current compose: %w", err)
+			}
+			projects := compose.DeploymentProjects{Current: currentProject, Target: targetProject}
 			target, skipped, err := plan.SelectTarget(projects.Current, projects.Target, services)
 			if err != nil {
 				return err
@@ -47,8 +89,14 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if resume && rollback {
-				return fmt.Errorf("--resume and --rollback are mutually exclusive")
+			var publish func() error
+			if !rollback {
+				var cleanup func()
+				publish, cleanup, err = compose.PrepareResult(command.Context(), paths.current, paths.target, resultPath, services, target)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
 			}
 			if len(deploymentPlan.Actions) == 0 && (resume || rollback) {
 				return fmt.Errorf("no selected changes for recovery")
@@ -57,21 +105,13 @@ func newApplyCommand() *cobra.Command {
 				if len(skipped) > 0 {
 					fmt.Fprintf(command.OutOrStdout(), "Skipped changes: %v\n", skipped)
 				}
+				if publish != nil {
+					if err := publish(); err != nil {
+						return err
+					}
+				}
 				_, err := fmt.Fprintln(command.OutOrStdout(), "No changes")
 				return err
-			}
-			directory, err := os.UserConfigDir()
-			if err != nil {
-				return err
-			}
-			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), projects.Current.Name)
-			if err != nil {
-				return err
-			}
-			defer session.Close()
-			runner := delegate.DockerRunner{}
-			if verbose {
-				runner.Output = command.ErrOrStderr()
 			}
 			var routes map[string]deployment.ServiceRoute
 			if len(routeSpecs) == 0 {
@@ -103,16 +143,9 @@ func newApplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			mode := "apply"
-			if resume {
-				mode = "resume"
-			}
-			if rollback {
-				mode = "rollback"
-			}
 			progress := logging.New(runtime, command.OutOrStdout(), deploymentPlan.ServiceOrder, routeSpecs, verbose || plain)
 			progress.Configure(projects.Current, projects.Target, skipped, runner, verbose)
-			if err := session.Run(command.Context(), deploymentPlan, reversePlan, progress, fingerprint, mode); err != nil {
+			if err := session.RunWithResult(command.Context(), deploymentPlan, reversePlan, progress, fingerprint, mode, publish); err != nil {
 				return err
 			}
 			progress.Complete()
@@ -120,6 +153,8 @@ func newApplyCommand() *cobra.Command {
 		},
 	}
 	paths.bind(command)
+	command.Flags().StringVar(&resultPath, "output", "", "Write resulting Compose file after success (never overwrite)")
+	command.Flags().IntVar(&initialPortOffset, "port-offset", 10000, "Delegate listener offset for initial deployment")
 	command.Flags().StringSliceVar(&services, "service", nil, "Deploy only these services (repeatable)")
 	command.Flags().BoolVar(&acceptNoHealthchecks, "accept-no-healthchecks", false, "Allow services without an explicit enabled healthcheck")
 	command.Flags().StringArrayVar(&routeSpecs, "route", nil, "service=delegate-container,network,host-port,upstream-port (repeatable)")
@@ -186,15 +221,20 @@ func newDelegateCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				configDirectory, err := os.UserConfigDir()
+				configDirectory, err := stateDirectory()
 				if err != nil {
 					return err
 				}
-				session, err := recovery.Open(filepath.Join(configDirectory, "bluegreen", "deployments"), project.Project)
+				session, err := recovery.Open(configDirectory, project.Project)
 				if err != nil {
 					return err
 				}
 				defer session.Close()
+				if pending, err := session.HasPending(); err != nil {
+					return err
+				} else if pending {
+					return fmt.Errorf("unfinished deployment: resume or roll back before changing the delegate")
+				}
 				if err := project.Start(command.Context(), runner); err != nil {
 					return err
 				}
@@ -231,15 +271,20 @@ func newDelegateCommand() *cobra.Command {
 				return fmt.Errorf("manual delegate on a non-Compose network requires --project for safe discovery and removal")
 			}
 			config.Project = projectName
-			configDirectory, err := os.UserConfigDir()
+			configDirectory, err := stateDirectory()
 			if err != nil {
 				return err
 			}
-			session, err := recovery.Open(filepath.Join(configDirectory, "bluegreen", "deployments"), config.Project)
+			session, err := recovery.Open(configDirectory, config.Project)
 			if err != nil {
 				return err
 			}
 			defer session.Close()
+			if pending, err := session.HasPending(); err != nil {
+				return err
+			} else if pending {
+				return fmt.Errorf("unfinished deployment: resume or roll back before changing the delegate")
+			}
 			proxy, err := delegate.New(config, runner)
 			if err != nil {
 				return err

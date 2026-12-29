@@ -185,3 +185,49 @@ Apply defaults to animated progress in a terminal; `--plain` prints chronologica
 snapshots and `--verbose` adds native command diagnostics. Colors are disabled
 for redirected output or when NO_COLOR is set. Initial state is observed through
 Docker and Caddy; subsequent readiness means the native Compose wait succeeded.
+
+## Pipeline deployment (initial and selective)
+
+Keep the current and target Compose files in the same project directory, with a
+stable project name (`name:` or an unchanged directory/environment). The
+pipeline owns promotion of the resulting configuration:
+
+```sh
+export BLUEGREEN_STATE_DIR=/persistent/bluegreen/deployments
+bluegreen apply --current compose.yml --target compose.next.yml --output compose.result.yml \
+  && mv compose.result.yml compose.yml
+```
+
+If `compose.yml` does not exist and Docker has no containers for the project,
+Bluegreen plans an initial deployment: Compose starts the full project with
+`up --detach --wait`, then Bluegreen creates its independent HTTP delegate
+where static published TCP ports exist. Use `--port-offset` to change the
+initial delegate port offset. The outer proxy is still provisioned separately.
+A mismatched file/container state fails closed; stopped containers count as
+existing. `plan` can preview an initial deployment without Docker. Initial
+rollouts cannot use `--service` or manual `--route`. On failure retain the target
+and rerun with `--resume` or `--rollback`; initial rollback removes the managed
+delegate first and runs Compose down without deleting volumes. The delegate
+start uses the existing Docker lifecycle and is replayable; it does not add a
+separate health polling mechanism.
+
+For selective rollouts pass `--service SERVICE` (repeatable) and promote the
+result, not the target. `--output` stages an unresolved source YAML before the
+rollout, checks its normalized semantics against the selected deployment, then
+publishes it only after successful forward execution (including no-op plans).
+No output is published on rollback. Output must be a new file beside both input
+files; existing files are never overwritten. Full deployment output copies the
+target source bytes; partial output substitutes selected service definitions
+into the current source, retaining variable references and secret references.
+Selective export conservatively rejects aliases, custom tags, includes and
+extends instead of writing a potentially incorrect document. Shared resource
+changes remain unsupported during updates. Keep referenced files and the
+interpolation environment stable and retain them for recovery.
+
+Mount `BLUEGREEN_STATE_DIR` on persistent storage shared by every invocation
+for the same Docker daemon and project (including delegate commands). Locks
+are filesystem-local, not distributed: serialize pipeline jobs per project,
+including the final `mv`. Use a consistent project directory and Docker context
+through recovery. A failure between successful Bluegreen exit and pipeline
+promotion requires the pipeline to retain and promote the result before the
+next deployment; Bluegreen does not replace the input file itself.

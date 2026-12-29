@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+ "strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/kehrwasser/bluegreen/internal/diff"
@@ -14,7 +15,11 @@ import (
 type ActionKind string
 
 const (
-	Expand ActionKind = "expand"
+	StartProject ActionKind = "start-project"
+ StartDelegate ActionKind = "start-delegate"
+ StopDelegate ActionKind = "stop-delegate"
+ StopProject ActionKind = "stop-project"
+ Expand ActionKind = "expand"
 
 	SwitchTraffic ActionKind = "switch-traffic"
 
@@ -32,7 +37,8 @@ type Action struct {
 }
 
 type Result struct {
-	ServiceOrder []string
+	Initial bool
+ ServiceOrder []string
 	Actions []Action
 	ResultingProject *types.Project
 }
@@ -126,4 +132,18 @@ func serviceOrder(target *types.Project, modified []string) ([]string, error) {
 		}
 	}
 	return order, nil
+}
+
+
+// GenerateInitial plans a fresh installation and its non-destructive rollback.
+func GenerateInitial(target *types.Project) (Result, Result, error) {
+ if target == nil || len(target.Services) == 0 { return Result{}, Result{}, fmt.Errorf("initial target must contain services") }
+ for name := range target.Services { if strings.HasSuffix(name, "-green") { return Result{}, Result{}, fmt.Errorf("reserved green service name %q", name) } }
+ return Result{Initial: true, ResultingProject: target, Actions: []Action{
+  {Kind: StartProject, Instance: target.Name, Project: target},
+  {Kind: StartDelegate, Instance: target.Name, Project: target},
+ }}, Result{Initial: true, Actions: []Action{
+  {Kind: StopDelegate, Instance: target.Name, Project: target},
+  {Kind: StopProject, Instance: target.Name, Project: target},
+ }}, nil
 }

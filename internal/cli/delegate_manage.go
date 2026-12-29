@@ -3,8 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/kehrwasser/bluegreen/internal/delegate"
 	"github.com/kehrwasser/bluegreen/internal/recovery"
@@ -81,11 +79,11 @@ func newDelegateDownCommand() *cobra.Command {
 				return fmt.Errorf("expected exactly one managed delegate; use --project and optionally --service to select it")
 			}
 			proxy := delegates[0]
-			directory, err := os.UserConfigDir()
+			directory, err := stateDirectory()
 			if err != nil {
 				return err
 			}
-			session, err := recovery.Open(filepath.Join(directory, "bluegreen", "deployments"), proxy.Project)
+			session, err := recovery.Open(directory, proxy.Project)
 			if err != nil {
 				return err
 			}

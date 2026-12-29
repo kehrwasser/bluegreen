@@ -103,6 +103,11 @@ func (session *Session) save(state checkpoint) error {
 
 // Run resumes the first unconfirmed action or restores the original definitions.
 func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, runtime deployment.Runtime, fingerprint, mode string) error {
+	return session.RunWithResult(ctx, forward, reverse, runtime, fingerprint, mode, nil)
+}
+
+// RunWithResult publishes the result while the checkpoint and project lock are still held.
+func (session *Session) RunWithResult(ctx context.Context, forward, reverse plan.Result, runtime deployment.Runtime, fingerprint, mode string, publish func() error) error {
 	state := checkpoint{Fingerprint: fingerprint}
 	data, err := os.ReadFile(session.path)
 	if err == nil {
@@ -120,6 +125,9 @@ func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, r
 	} else if mode == "resume" {
 		return fmt.Errorf("no unfinished deployment")
 	} else if mode == "rollback" {
+		if forward.Initial {
+			return fmt.Errorf("no unfinished initial deployment to roll back")
+		}
 		state.Rollback = true
 	}
 	if mode == "rollback" && !state.Rollback {
@@ -131,7 +139,7 @@ func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, r
 	selected := forward
 	if state.Rollback {
 		selected = reverse
-		if state.ForwardNext != nil {
+		if state.ForwardNext != nil && !forward.Initial {
 			selected, err = interruptedRollback(forward, reverse, *state.ForwardNext)
 			if err != nil {
 				return err
@@ -151,6 +159,11 @@ func (session *Session) Run(ctx context.Context, forward, reverse plan.Result, r
 	}
 	if err := session.execute(ctx, selected, runtime, &state); err != nil {
 		return err
+	}
+	if !state.Rollback && publish != nil {
+		if err := publish(); err != nil {
+			return fmt.Errorf("publish deployment result (use --resume): %w", err)
+		}
 	}
 	return os.Remove(session.path)
 }
