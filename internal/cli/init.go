@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/kehrwasser/bluegreen/internal/compose"
 	"github.com/kehrwasser/bluegreen/internal/delegate"
@@ -11,6 +13,7 @@ import (
 
 func newInitCommand() *cobra.Command {
 	var composeFile string
+	var seedFile string
 	var portOffset int
 	command := &cobra.Command{
 		Use:   "init",
@@ -18,7 +21,15 @@ func newInitCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			ctx := command.Context()
-			project, err := compose.DiscoverProject(ctx, composeFile)
+			currentFile, seed, err := initializationFiles(composeFile, seedFile)
+			if err != nil {
+				return err
+			}
+			projectFile := currentFile
+			if seed != "" {
+				projectFile = seed
+			}
+			project, err := compose.DiscoverProject(ctx, projectFile)
 			if err != nil {
 				return err
 			}
@@ -47,6 +58,9 @@ func newInitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if seed != "" && (exists || len(delegates) != 0) {
+				return fmt.Errorf("cannot seed: Compose project or delegate already exists for %q", project.Name)
+			}
 			if len(delegates) != 0 {
 				if !exists {
 					return fmt.Errorf("delegate exists without Compose project %q", project.Name)
@@ -60,6 +74,15 @@ func newInitCommand() *cobra.Command {
 			if !exists {
 				if _, err := delegate.InitialProject(project, portOffset); err != nil {
 					return err
+				}
+				if seed != "" {
+					if err := publishSeed(seed, currentFile); err != nil {
+						return err
+					}
+					project, err = compose.LoadProject(ctx, currentFile)
+					if err != nil {
+						return err
+					}
 				}
 				args := []string{"compose", "--project-name", project.Name}
 				for _, path := range project.ComposeFiles {
@@ -85,6 +108,62 @@ func newInitCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVarP(&composeFile, "file", "f", "", "Compose file (default: automatic discovery)")
+	command.Flags().StringVar(&seedFile, "seed", "", "Initial Compose file used only when no current file or project exists")
 	command.Flags().IntVar(&portOffset, "port-offset", 10000, "Delegate listener offset")
 	return command
+}
+
+func initializationFiles(currentFile, seedFile string) (string, string, error) {
+	if seedFile == "" {
+		return currentFile, "", nil
+	}
+	if currentFile == "" {
+		files, err := compose.DiscoverFiles()
+		if err != nil {
+			return "", "", err
+		}
+		if len(files) != 0 {
+			return "", "", nil
+		}
+		currentFile = "compose.yml"
+	}
+	missing, err := currentMissing(currentFile)
+	if err != nil || !missing {
+		return currentFile, "", err
+	}
+	currentFile, err = filepath.Abs(currentFile)
+	if err != nil {
+		return "", "", err
+	}
+	seedFile, err = filepath.Abs(seedFile)
+	if err != nil {
+		return "", "", err
+	}
+	if filepath.Dir(currentFile) != filepath.Dir(seedFile) {
+		return "", "", fmt.Errorf("seed and current Compose files must be in the same directory")
+	}
+	return currentFile, seedFile, nil
+}
+
+// Publish the initial configuration before starting Docker so a failed startup
+// can be retried without losing the configuration used to create containers.
+func publishSeed(seedFile, currentFile string) error {
+	content, err := os.ReadFile(seedFile)
+	if err != nil {
+		return err
+	}
+	staged, err := os.CreateTemp(filepath.Dir(currentFile), ".bluegreen-seed-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged.Name())
+	_, writeErr := staged.Write(content)
+	closeErr := staged.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Link(staged.Name(), currentFile)
 }

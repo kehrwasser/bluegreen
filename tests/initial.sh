@@ -60,3 +60,17 @@ sed 's/redis:alpine/redis:7-alpine/' compose.yml > compose.next.yml
 ./bluegreen apply --current compose.yml --target compose.next.yml --service web --output compose.result.yml
 grep 'redis:alpine' compose.result.yml
 ! grep -q 'redis:7-alpine' compose.result.yml
+
+# Seeding must refuse to adopt an existing project without its current file.
+mv compose.yml saved.yml
+if ./bluegreen init --seed compose.next.yml; then exit 1; fi
+test ! -e compose.yml
+mv saved.yml compose.yml
+docker rm -f "bluegreen-$project-delegate"
+docker compose -f compose.yml down
+rm compose.yml
+./bluegreen init --seed compose.next.yml
+cmp compose.yml compose.next.yml
+before=$(docker compose -f compose.yml ps -q)
+./bluegreen init --seed nonexistent.yml
+test "$before" = "$(docker compose -f compose.yml ps -q)"

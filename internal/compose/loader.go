@@ -95,7 +95,24 @@ func DiscoverProject(ctx context.Context, path string) (*types.Project, error) {
 	if path != "" {
 		return LoadProject(ctx, path)
 	}
-	options, err := composecli.NewProjectOptions(nil,
+	options, err := discoveryOptions()
+	if err != nil {
+		return nil, err
+	}
+	return loadAndValidateProject(ctx, options, "default Compose files")
+}
+
+// DiscoverFiles returns the Compose file paths selected by native discovery.
+func DiscoverFiles() ([]string, error) {
+	options, err := discoveryOptions()
+	if err != nil {
+		return nil, err
+	}
+	return options.ConfigPaths, nil
+}
+
+func discoveryOptions() (*composecli.ProjectOptions, error) {
+	return composecli.NewProjectOptions(nil,
 		composecli.WithOsEnv,
 		composecli.WithEnvFiles(),
 		composecli.WithDotEnv,
@@ -108,8 +125,4 @@ func DiscoverProject(ctx context.Context, path string) (*types.Project, error) {
 		composecli.WithNormalization(true),
 		composecli.WithConsistency(true),
 	)
-	if err != nil {
-		return nil, err
-	}
-	return loadAndValidateProject(ctx, options, "default Compose files")
 }

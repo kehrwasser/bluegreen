@@ -246,3 +246,13 @@ project name for each run.
 ## Compose file discovery
 
 `init` and `delegate up` accept `-f FILE`; without it they use compose-go default discovery, including COMPOSE_FILE and default overrides. `apply` and `plan` discover the current file when --current is omitted; --target remains required. Multiple discovered files are rejected for apply/plan because result promotion currently requires a single source file. Consolidate the source or explicitly select a standalone file. Manual delegate mode uses its explicit network configuration.
+
+### Seed an initial Compose configuration
+
+```sh
+bluegreen init --seed compose.next.yml
+# Or specify the current file explicitly:
+bluegreen init -f compose.yml --seed compose.next.yml
+```
+
+If normal Compose discovery finds a current configuration, init behaves as usual and ignores the seed. Otherwise, the seed is used only if neither the named Compose project nor its delegate exists. The seed and current file must be in the same directory. The default destination is `compose.yml`. Bluegreen publishes the original seed bytes without overwriting an existing file before starting Docker, retaining the configuration if startup fails. Subsequent updates still use apply. The seed does not manage environment files.
